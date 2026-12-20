@@ -324,6 +324,7 @@ const readerTpl = `<!DOCTYPE html>
 <meta name="viewport" content="initial-scale=1, maximum-scale=1, user-scalable=no, width=device-width">
 <title>{{.Title}}</title>
 <link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="//at.alicdn.com/t/font_934628_i2rehiz8kch.css" type="text/css"/>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:"Microsoft YaHei","PingFang SC",sans-serif;transition:background .2s,color .2s}
 body.theme-0{background:#f7f5f0;color:#262626}body.theme-1{background:#e8dcc3;color:#3a2f1d}
@@ -362,11 +363,26 @@ body.theme-6 .cx-bottom{background:rgba(30,32,38,.95)}
 .cx-save{background:#ed4259;color:#fff;border:0;padding:9px 26px;border-radius:4px;cursor:pointer}
 .cx-cancel{background:#eee;border:0;padding:9px 26px;border-radius:4px;cursor:pointer;margin-left:8px}
 input[type=range]{width:100%}
-@media(max-width:760px){.cx-bar,.cx-bar-r{display:none}
-/* 原版 wap 阅读：操作层默认隐藏（visibility:hidden/opacity:0，底栏 translateY(100%)），点正文中间呼出 */
-.cx-bottom{display:flex;visibility:hidden;opacity:0;transform:translateY(100%);transition:opacity .15s,transform .15s,visibility .15s}
+.cx-mtop,.cx-mmore{display:none}
+@media(max-width:760px){.cx-bar,.cx-bar-r,.cx-top{display:none}
+/* 原版 wap 阅读操作层（page-read-opt）：默认隐藏，点正文中间呼出；顶栏 read-opt-header translateY(-100%)、底栏 translateY(100%)，底色 rgba(0,0,0,.9) */
+.cx-bottom{display:flex;visibility:hidden;opacity:0;transform:translateY(100%);transition:opacity .15s,transform .15s,visibility .15s;background:rgba(0,0,0,.9);border-top:0}
+.cx-bottom button{background:none;border:0;color:#fff}
+body.theme-6 .cx-bottom{background:rgba(0,0,0,.9)}
+body.theme-6 .cx-bottom button{background:none;color:#fff}
 .cx-bottom.show{visibility:visible;opacity:1;transform:translateY(0)}
-#cxSetting{right:4vw;left:4vw;width:auto}.cx-reader{padding:12px 16px 40px}.cx-top .crumb{display:none}}
+.cx-mtop{display:block;position:fixed;top:0;left:0;right:0;height:2.75rem;z-index:41;color:#fff;background-color:rgba(0,0,0,.9);visibility:hidden;opacity:0;transform:translateY(-100%);transition:opacity .15s,transform .15s,visibility .15s}
+.cx-mtop.show{visibility:visible;opacity:1;transform:translateY(0)}
+.cx-mtop .header-back{position:absolute;top:0;bottom:0;left:0;padding:.625rem .8125rem .625rem .875rem;color:#fff;text-decoration:none}
+.cx-mtop .header-operate{position:absolute;top:0;right:0;bottom:0;padding:.25rem .375rem}
+.cx-mtop .header-operate .iconfont{float:left;overflow:hidden;width:2.25rem;height:2.25rem;margin-left:.25rem;color:#fff;text-decoration:none;text-align:center;line-height:2.25rem}
+.cx-mtop .iconfont{font-size:24px}
+.cx-mmore{display:block;position:fixed;top:2.75rem;right:0;width:12.8125rem;padding:.375rem 0;z-index:41;color:#fff;background-color:rgba(0,0,0,.9);visibility:hidden;opacity:0;transition:opacity .15s,visibility .15s}
+.cx-mmore.show{visibility:visible;opacity:1}
+.cx-mmore .read-opt-a{font-size:.875rem;display:block;height:1.5rem;padding:.5rem 1rem;color:#fff;text-decoration:none}
+.cx-mmore .read-opt-a .iconfont{font-size:16px;margin-right:1rem}
+.cx-mmore .read-opt-a h4{display:inline;font-weight:normal;margin:0}
+#cxSetting{right:4vw;left:4vw;width:auto}.cx-reader{padding:12px 16px 40px}}
 </style></head>
 <body class="theme-0" data-bid="{{.Data.Novel.URL}}">
 <div class="cx-top">
@@ -374,6 +390,18 @@ input[type=range]{width:100%}
 <span class="crumb"><a href="/">首页</a> &gt; <a href="{{.Data.Novel.CURL}}">{{.Data.Novel.CTitle}}</a> &gt;
 <a href="{{.Data.Novel.URL}}">{{.Data.Novel.Title}}</a></span>
 <span><a href="/user/bookshelf/index.html">我的书架</a> · <a href="{{.Data.Novel.URL}}">书页</a></span></div>
+<header class="cx-mtop" id="cxMTop">
+<a href="javascript:history.back();" class="header-back" aria-label="返回"><i class="iconfont icon-previewleft"><title>返回</title></i></a>
+<div class="header-operate">
+<a href="javascript:;" onclick="vote()" class="iconfont icon-wodetuijianzhuanhongbao" title="推荐票" role="button" aria-label="推荐票"></a>
+<a href="javascript:;" onclick="toggleMore(event)" class="iconfont icon-dotshorizontal" title="更多操作" role="menu" aria-expanded="false" aria-label="更多操作"></a>
+</div>
+</header>
+<div class="cx-mmore" id="cxMMore">
+<a href="/" class="read-opt-a"><i class="iconfont icon-zhuye1"></i><h4>返回首页</h4></a>
+<a href="{{.Data.Novel.URL}}" class="read-opt-a"><i class="iconfont icon-SU"></i>书籍详情</a>
+<a href="/user/bookshelf/index.html" class="read-opt-a"><i class="iconfont icon-books"></i>返回我的书架</a>
+</div>
 <div class="cx-reader font-1" id="cxReader">
 <div class="cx-nav">
 {{if .Data.Prev}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html">上一章</a>{{else}}<a href="{{.Data.Novel.URL}}">返回目录</a>{{end}}
@@ -508,6 +536,17 @@ body:'novel_id='+book.Info.Id+'&chapter_key='+encodeURIComponent(book.chapter.id
 alert('已加入书架');}
 function vote(){fetch('/api/vote/'+book.Info.Id,{method:'POST'}).then(function(r){return r.json()})
 .then(function(d){alert(d.ok?('投票成功，推荐票 '+d.recommend):d.msg)});}
+function toggleMore(e){if(e)e.stopPropagation();
+var m=document.getElementById('cxMMore');m.classList.toggle('show');
+var b=document.querySelector('.cx-mtop .icon-dotshorizontal');
+if(b)b.setAttribute('aria-expanded',m.classList.contains('show')?'true':'false');}
+function toggleOpt(show){var bar=document.querySelector('.cx-bottom');
+var top=document.getElementById('cxMTop');
+var on=show!==undefined?show:!bar.classList.contains('show');
+bar.classList.toggle('show',on);top.classList.toggle('show',on);
+if(!on){document.getElementById('cxMMore').classList.remove('show');
+document.querySelectorAll('.cx-panel').forEach(function(p){p.classList.remove('open')});}
+return on;}
 document.addEventListener('keydown',function(e){
 if(e.key==='ArrowLeft'&&prevURL)location.href=prevURL;
 if(e.key==='ArrowRight'&&nextURL)location.href=nextURL;
@@ -528,10 +567,8 @@ var y=e.clientY/window.innerHeight;
 if(cfg.mode===1){var x=e.clientX/window.innerWidth;
 if(x<0.3&&prevURL){location.href=prevURL;return;}
 if(x>0.7&&nextURL){location.href=nextURL;return;}}
-if(y>1/3&&y<2/3){bar.classList.toggle('show');
-if(!bar.classList.contains('show'))document.querySelectorAll('.cx-panel').forEach(function(p){p.classList.remove('open')});}
-else if(bar.classList.contains('show')){bar.classList.remove('show');
-document.querySelectorAll('.cx-panel').forEach(function(p){p.classList.remove('open')});}
+if(y>1/3&&y<2/3){toggleOpt();}
+else if(bar.classList.contains('show')){toggleOpt(false);}
 return;}
 if(cfg.mode!==1)return;
 var x=e.clientX/window.innerWidth;
