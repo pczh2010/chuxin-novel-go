@@ -73,7 +73,7 @@ const footerTpl = `{{define "footer"}}
 <script type="text/javascript" src="{{.TplPath}}js/jquery.mouseDelay.min.js"></script>
 <script type="text/javascript" src="{{.TplPath}}js/jquery.bxslider.min.js"></script>
 <script type="text/javascript" src="{{.TplPath}}js/global.js"></script>
-<script type="text/javascript" src="{{.TplPath}}js/reading-history.js?v=20261220"></script>
+<script type="text/javascript" src="{{.TplPath}}js/reading-history.js?v=20261221b"></script>
 </body></html>{{end}}`
 
 const bookBlock = `{{define "bookblock"}}
@@ -309,7 +309,7 @@ const novelTpl = headTpl + `
 <div class="block20"></div>
 <script>
 function addShelf(){var k='chuxin_bookshelf_v1';var list=[];try{list=JSON.parse(localStorage.getItem(k)||'[]')}catch(e){}
-var item={id:{{.Data.Novel.ID}},title:{{printf "%q" .Data.Novel.Title}},author:{{printf "%q" .Data.Novel.Author}},cover:{{printf "%q" .Data.Novel.Pic}},url:{{printf "%q" .Data.Novel.URL}}};
+var item={id:{{.Data.Novel.ID}},title:{{.Data.Novel.Title}},author:{{.Data.Novel.Author}},cover:{{.Data.Novel.Pic}},url:{{.Data.Novel.URL}}};
 list=list.filter(function(x){return x.id!==item.id});list.unshift(item);
 localStorage.setItem(k,JSON.stringify(list));fetch('/api/bookshelf/add',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'novel_id={{.Data.Novel.ID}}'});alert('已加入书架');}
 function voteNovel(){fetch('/api/vote/{{.Data.Novel.ID}}',{method:'POST'}).then(function(r){return r.json()}).then(function(d){alert(d.ok?('投票成功，推荐票 '+d.recommend):d.msg)});}
@@ -479,10 +479,10 @@ onchange="jumpChapter(this.value)">
 <script src="/template/reader/web/js/jquery.min.js"></script>
 <script src="/template/reader/web/js/jquery.qrcode.min.js"></script>
 <script>
-window.book={Info:{Id:{{.Data.Novel.ID}},Name:{{printf "%q" .Data.Novel.Title}},authorName:{{printf "%q" .Data.Novel.Author}},cover:{{printf "%q" .Data.Novel.Pic}},url:{{printf "%q" .Data.Novel.URL}}},
-chapter:{id:{{printf "%q" .Data.Chapter.Key}},title:{{printf "%q" .Data.Chapter.Title}}},
-url:{{printf "%q" .Data.Novel.URL}},chapterUrl:"/book/{{.Data.Novel.ID}}/chapterId.html"};
-var chapKeys=[{{range .Data.Chapters}}{{printf "%q" .Key}},{{end}}];
+window.book={Info:{Id:{{.Data.Novel.ID}},Name:{{.Data.Novel.Title}},authorName:{{.Data.Novel.Author}},cover:{{.Data.Novel.Pic}},url:{{.Data.Novel.URL}}},
+chapter:{id:{{.Data.Chapter.Key}},title:{{.Data.Chapter.Title}}},
+url:{{.Data.Novel.URL}},chapterUrl:"/book/{{.Data.Novel.ID}}/chapterId.html"};
+var chapKeys=[{{range .Data.Chapters}}{{.Key}},{{end}}];
 var prevURL={{if .Data.Prev}}"/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html"{{else}}""{{end}};
 var nextURL={{if .Data.Next}}"/book/{{.Data.Novel.ID}}/{{.Data.Next.Key}}.html"{{else}}""{{end}};
 var DEF={theme:0,font:1,size:18,line:1.9,width:800,mode:0};
@@ -577,7 +577,7 @@ else if(x>0.7&&nextURL)location.href=nextURL;});
 window.addEventListener('resize',apply);
 apply();buildOpts();
 </script>
-<script type="text/javascript" src="{{.TplPath}}js/reading-history.js?v=20261220"></script>
+<script type="text/javascript" src="{{.TplPath}}js/reading-history.js?v=20261221b"></script>
 </body></html>`
 
 const searchTpl = headTpl + `
@@ -692,11 +692,15 @@ const shelfTpl = headTpl + `
 </div></div></div><div class="block20"></div>
 <script>
 (function(){var list=[];try{list=JSON.parse(localStorage.getItem('chuxin_bookshelf_v1')||'[]')}catch(e){}
+function cv(v){v=String(v==null?'':v);if(v.length>=2&&v.charAt(0)==='"'&&v.charAt(v.length-1)==='"'){try{return JSON.parse(v)}catch(e){return v.slice(1,-1)}}return v}
+function esc(v){return cv(v).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+list=list.map(function(x){x.title=cv(x.title);x.author=cv(x.author);x.cover=cv(x.cover);x.url=cv(x.url);return x});
+try{localStorage.setItem('chuxin_bookshelf_v1',JSON.stringify(list))}catch(e){}
 var box=document.getElementById('shelf');
 if(!list.length){box.innerHTML='<p>本机书架还是空的，去<a href="/all.html">书库</a>挑一本吧。</p>';return;}
 box.innerHTML=list.map(function(x){return '<div style="display:inline-block;width:130px;margin:10px;vertical-align:top;text-align:center">'
-+'<a href="'+x.url+'"><img src="'+x.cover+'" style="width:110px;height:146px;object-fit:cover"></a>'
-+'<div><a href="'+x.url+'">'+x.title+'</a></div><div style="color:#888">'+(x.author||'')+'</div></div>'}).join('');})();
+ +'<a href="'+esc(x.url)+'"><img src="'+esc(x.cover)+'" style="width:110px;height:146px;object-fit:cover"></a>'
++'<div><a href="'+esc(x.url)+'">'+esc(x.title)+'</a></div><div style="color:#888">'+esc(x.author||'')+'</div></div>'}).join('');})();
 </script>
 {{template "footer" .}}`
 
