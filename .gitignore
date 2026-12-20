@@ -1,0 +1,8 @@
+/chuxin-go
+*.bak
+*.bak-*
+*.log
+*.tar.gz
+database.php
+config/
+.env
