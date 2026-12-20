@@ -340,18 +340,20 @@ body.theme-6{background:#16181c;color:#c9ccd1}
 .font-3{font-family:KaiTi,"Kaiti SC",serif}
 .cx-nav{display:flex;justify-content:space-between;gap:10px;margin:20px 0;flex-wrap:wrap}
 .cx-nav a{padding:9px 20px;border:1px solid rgba(128,128,128,.4);border-radius:4px;text-decoration:none;color:inherit}
-.cx-bar{position:fixed;right:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px;z-index:40}
+.cx-bar{position:fixed;left:10px;top:119px;display:flex;flex-direction:column;gap:6px;z-index:40}
+.cx-bar-r{position:fixed;right:10px;bottom:0;display:flex;flex-direction:column;gap:6px;z-index:40}
+.cx-bar-r button{padding:9px 10px;border:1px solid rgba(128,128,128,.4);border-radius:6px;background:rgba(255,255,255,.88);color:#333;cursor:pointer;font-size:14px}
 .cx-bar button,.cx-bottom button{padding:9px 10px;border:1px solid rgba(128,128,128,.4);border-radius:6px;background:rgba(255,255,255,.88);color:#333;cursor:pointer;font-size:14px}
 body.theme-6 .cx-bar button,body.theme-6 .cx-bottom button{background:rgba(40,42,48,.92);color:#ddd}
 .cx-bottom{display:none;position:fixed;left:0;right:0;bottom:0;z-index:40;padding:8px;gap:6px;justify-content:space-around;background:rgba(255,255,255,.92);border-top:1px solid rgba(128,128,128,.3)}
 body.theme-6 .cx-bottom{background:rgba(30,32,38,.95)}
 .cx-panel{display:none;position:fixed;z-index:50;background:#fff;color:#333;border-radius:10px;box-shadow:0 8px 40px rgba(0,0,0,.3);padding:18px;max-height:86vh;overflow:auto}
 .cx-panel.open{display:block}
-#cxSetting{right:70px;top:50%;transform:translateY(-50%);width:340px;max-width:92vw}
+#cxSetting{left:70px;top:119px;width:340px;max-width:92vw}
 #cxCatalog{left:0;top:0;bottom:0;width:340px;max-width:88vw;max-height:none;border-radius:0}
 #cxCatalog a{display:block;padding:8px 6px;color:#333;text-decoration:none;border-bottom:1px solid #f0f0f0;font-size:14px}
 #cxCatalog a.cur{color:#ed4259;font-weight:bold}
-#cxQR{right:70px;top:50%;transform:translateY(-50%);text-align:center}
+#cxQR{left:70px;top:119px;text-align:center}
 .cx-row{margin:14px 0}.cx-row b{display:block;margin-bottom:8px;font-size:14px}
 .cx-opt{display:inline-block;padding:6px 12px;margin:0 6px 6px 0;border:1px solid #ccc;border-radius:16px;cursor:pointer;font-size:14px;background:#fff}
 .cx-opt.act{border-color:#ed4259;color:#ed4259;font-weight:bold}
@@ -360,8 +362,11 @@ body.theme-6 .cx-bottom{background:rgba(30,32,38,.95)}
 .cx-save{background:#ed4259;color:#fff;border:0;padding:9px 26px;border-radius:4px;cursor:pointer}
 .cx-cancel{background:#eee;border:0;padding:9px 26px;border-radius:4px;cursor:pointer;margin-left:8px}
 input[type=range]{width:100%}
-@media(max-width:760px){.cx-bar{display:none}.cx-bottom{display:flex}
-#cxSetting{right:4vw;left:4vw;width:auto}.cx-reader{padding:12px 16px 90px}.cx-top .crumb{display:none}}
+@media(max-width:760px){.cx-bar,.cx-bar-r{display:none}
+/* 原版 wap 阅读：操作层默认隐藏（visibility:hidden/opacity:0，底栏 translateY(100%)），点正文中间呼出 */
+.cx-bottom{display:flex;visibility:hidden;opacity:0;transform:translateY(100%);transition:opacity .15s,transform .15s,visibility .15s}
+.cx-bottom.show{visibility:visible;opacity:1;transform:translateY(0)}
+#cxSetting{right:4vw;left:4vw;width:auto}.cx-reader{padding:12px 16px 40px}.cx-top .crumb{display:none}}
 </style></head>
 <body class="theme-0" data-bid="{{.Data.Novel.URL}}">
 <div class="cx-top">
@@ -392,6 +397,8 @@ input[type=range]{width:100%}
 <button onclick="togglePanel('cxQR');makeQR()">手机</button>
 <button onclick="addShelf()">书架</button>
 <button onclick="location.href='{{.Data.Novel.URL}}'">书页</button>
+</div>
+<div class="cx-bar-r">
 <button onclick="vote()">投票</button>
 <button onclick="location.href='{{.Data.Novel.URL}}#comment-tab'">评论</button>
 <button onclick="window.scrollTo({top:0,behavior:'smooth'})">顶部</button>
@@ -434,7 +441,6 @@ onchange="jumpChapter(this.value)">
 <button class="cx-opt" onclick="stepFont(-2)">A-</button>
 <input type="range" id="cxFontRange" min="14" max="30" step="1" style="width:55%;vertical-align:middle">
 <button class="cx-opt" onclick="stepFont(2)">A+</button></div>
-<div class="cx-row"><b>行距</b><span id="cxLines"></span></div>
 <div class="cx-row"><b>页面宽度</b><span id="cxWidths"></span></div>
 <div class="cx-row"><b>阅读方式</b><span id="cxModes"></span></div>
 <div class="cx-row"><button class="cx-save" onclick="saveSetting()">保存</button>
@@ -463,7 +469,6 @@ s.onclick=function(){cfg[key]=it[0];apply();buildOpts();};box.appendChild(s);});
 function buildOpts(){
 opts('cxThemes',THEMES.map(function(t,i){return[i,t[0],t[1]]}),'theme','swatch');
 opts('cxFonts',[[1,'雅黑'],[2,'宋体'],[3,'楷书']],'font');
-opts('cxLines',[[1.6,'紧凑'],[1.9,'适中'],[2.2,'宽松']],'line');
 opts('cxWidths',[[640,'640'],[800,'800'],[900,'900'],[1280,'1280']],'width');
 opts('cxModes',[[0,'上下滚动'],[1,'左右翻页']],'mode');
 document.getElementById('cxFontRange').value=cfg.size;
@@ -515,7 +520,20 @@ if(cfg.mode===1&&Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5){
 if(dx<0&&nextURL)location.href=nextURL;
 if(dx>0&&prevURL)location.href=prevURL;}});
 document.getElementById('cxReader').addEventListener('click',function(e){
-if(cfg.mode!==1||e.target.closest('a'))return;
+if(e.target.closest('a,button'))return;
+/* 原版 wap：点正文中间三分之一呼出操作层，再点隐藏；左右翻页模式两侧仍翻页 */
+if(window.innerWidth<=760){
+var bar=document.querySelector('.cx-bottom');
+var y=e.clientY/window.innerHeight;
+if(cfg.mode===1){var x=e.clientX/window.innerWidth;
+if(x<0.3&&prevURL){location.href=prevURL;return;}
+if(x>0.7&&nextURL){location.href=nextURL;return;}}
+if(y>1/3&&y<2/3){bar.classList.toggle('show');
+if(!bar.classList.contains('show'))document.querySelectorAll('.cx-panel').forEach(function(p){p.classList.remove('open')});}
+else if(bar.classList.contains('show')){bar.classList.remove('show');
+document.querySelectorAll('.cx-panel').forEach(function(p){p.classList.remove('open')});}
+return;}
+if(cfg.mode!==1)return;
 var x=e.clientX/window.innerWidth;
 if(x<0.3&&prevURL)location.href=prevURL;
 else if(x>0.7&&nextURL)location.href=nextURL;});
