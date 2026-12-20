@@ -59,7 +59,7 @@ type Novel struct {
 func (n *Novel) URL() string  { return fmt.Sprintf("/novel/%d.html", n.ID) }
 func (n *Novel) CURL() string { return fmt.Sprintf("/lists/%d.html", n.Category) }
 func (n *Novel) AuthorURL() string {
-	return "/search.html?keyword=" + template.URLQueryEscaper(n.Author)
+	return "/author/" + template.URLQueryEscaper(n.Author) + ".html"
 }
 func (n *Novel) SerializeText() string {
 	if n.Serialize == 1 {
@@ -444,8 +444,6 @@ func main() {
 	r.Post("/user/user/login.html", loginPost)
 	r.Post("/user/user/reg.html", regPost)
 	r.Get("/user/bookshelf/index.html", shelfPage)
-	r.Get("/user/recentread/index.html", shelfPage)
-	r.Get("/user/index/index.html", shelfPage)
 	// static from existing site (read-only)
 	r.Handle("/template/*", staticHandler())
 	r.Handle("/uploads/*", staticHandler())
@@ -455,6 +453,7 @@ func main() {
 	r.Handle("/icon-192.png", staticHandler())
 	r.Handle("/robots.txt", staticHandler())
 	adminRoutes(r)
+	featureRoutes(r)
 	log.Println("chuxin-go listening", addr, "site", siteDir)
 	log.Fatal(http.ListenAndServe(addr, r))
 }

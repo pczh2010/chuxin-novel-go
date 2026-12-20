@@ -331,7 +331,7 @@ button{background:#ed4259;color:#fff;border:0;padding:8px 18px;border-radius:4px
 <nav><b>初心小说后台</b>
 <a href="/admin/">概览/采集状态</a><a href="/admin/novels">书管理</a>
 <a href="/admin/categories">分类</a><a href="/admin/sliders">轮播</a>
-<a href="/admin/links">友情链接</a><a href="/" target="_blank">前台</a>
+<a href="/admin/links">友情链接</a><a href="/admin/users">用户</a><a href="/admin/comments">评论</a><a href="/admin/news">文章</a><a href="/admin/collect">采集管理</a><a href="/" target="_blank">前台</a>
 <a href="/admin/logout">退出</a></nav><main>`
 
 func renderAdmin(w http.ResponseWriter, name string, data map[string]interface{}) {

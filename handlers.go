@@ -171,7 +171,7 @@ func listsHandler(w http.ResponseWriter, r *http.Request) {
 		render(w, "type", p)
 	case 31: // 文章
 		p := basePage(r, "文章-初心小说", 31)
-		p.Data = &listData{}
+		p.Data = &newsListData{News: queryNews(50, true), Hot: queryNovels("", "n.hits DESC", 5, 0)}
 		render(w, "newslist", p)
 	default:
 		pagedList(w, r, cat, fmt.Sprintf("/lists/%d.html", id), " AND n.category=?", []interface{}{id}, 4, cat.Title+"-初心小说")
@@ -194,6 +194,7 @@ type novelData struct {
 	AuthorBooks []*Novel
 	Same        []*Novel
 	LatestText  string
+	Comments    []Comment
 }
 
 func novelHandler(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +206,7 @@ func novelHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	chs := chapters(id, n.UpdateTime)
 	fillChapterInfo([]*Novel{n})
-	d := &novelData{Novel: n, Chapters: chs}
+	d := &novelData{Novel: n, Chapters: chs, Comments: novelComments(id)}
 	d.AuthorBooks = queryNovels("AND n.author=? AND n.id<>?", "n.id DESC", 8, 0, n.Author, id)
 	d.Same = queryNovels("AND n.category=? AND n.id<>?", "n.hits_week DESC", 5, 0, n.Category, id)
 	if len(chs) > 0 {
@@ -347,10 +348,23 @@ func otherHandler(w http.ResponseWriter, r *http.Request) {
 	render(w, "rankhits", p)
 }
 
+type newsListData struct {
+	News []News
+	Hot  []*Novel
+}
+
 func newsHandler(w http.ResponseWriter, r *http.Request) {
-	p := basePage(r, "文章-初心小说", 31)
-	p.Data = &listData{}
-	render(w, "newslist", p)
+	id := atoi(chi.URLParam(r, "id"))
+	for _, n := range queryNews(500, true) {
+		if n.ID == id {
+			db.Exec("UPDATE ky_news SET hits=hits+1 WHERE id=?", id)
+			p := basePage(r, n.Title+"-文章-初心小说", 31)
+			p.Data = n
+			render(w, "newsdetail", p)
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
 // --- user ---
@@ -399,6 +413,7 @@ func logoutHandler(w http.ResponseWriter, r *http.Request) {
 }
 func shelfPage(w http.ResponseWriter, r *http.Request) {
 	p := basePage(r, "我的书架-初心小说", 0)
-	p.Data = map[string]string{}
+	uid, u := currentUserID(r)
+	p.Data = &userData{Username: u, Shelf: serverShelf(uid)}
 	render(w, "shelf", p)
 }

@@ -196,6 +196,12 @@ const listsTpl = headTpl + `
 <li {{if eq .Data.Size "3"}}class="on"{{end}}><a href="{{.Data.BaseURL}}?size=3">100-300万</a></li>
 <li {{if eq .Data.Size "4"}}class="on"{{end}}><a href="{{.Data.BaseURL}}?size=4">300万以上</a></li>
 </ul></div>
+<div class="select selupdate"><span class="tname">更新时间</span><ul class="textlist">
+<li {{if eq .Data.Update ""}}class="on"{{end}}><a href="{{.Data.BaseURL}}">全部</a></li>
+<li {{if eq .Data.Update "1"}}class="on"{{end}}><a href="{{.Data.BaseURL}}?update=1">一天内</a></li>
+<li {{if eq .Data.Update "2"}}class="on"{{end}}><a href="{{.Data.BaseURL}}?update=2">一周内</a></li>
+<li {{if eq .Data.Update "3"}}class="on"{{end}}><a href="{{.Data.BaseURL}}?update=3">一月内</a></li>
+</ul></div>
 </div></div>
 <div class="right-cont-box fr rankdata">
 <div class="comment-r-menu"><ul class="fl comment-status">
@@ -204,6 +210,9 @@ const listsTpl = headTpl + `
 <li class="orderOther"><a href="{{.Data.BaseURL}}?order=update_time+desc" class="r-cream-btn">更新时间</a></li>
 <li class="orderOther"><a href="{{.Data.BaseURL}}?order=recommend+desc" class="r-all-btn">推荐票</a></li>
 <li class="orderOther"><a href="{{.Data.BaseURL}}?order=word+desc" class="r-all-btn">字数</a></li>
+<li class="orderOther"><a href="{{.Data.BaseURL}}?order=hits_day+desc" class="r-all-btn">日人气</a></li>
+<li class="orderOther"><a href="{{.Data.BaseURL}}?order=hits_week+desc" class="r-all-btn">周人气</a></li>
+<li class="orderOther"><a href="{{.Data.BaseURL}}?order=hits_month+desc" class="r-all-btn">月人气</a></li>
 </ul></div>
 <div class="rankdatacont"><div class="tabsbox1"><div class="rankday"><div class="tabsday-cont">
 <div class="tab-cont-1 secd-rank-list"><div class="listboxw">
@@ -237,11 +246,13 @@ const novelTpl = headTpl + `
 <a href="{{.Data.Novel.ReaderURL}}" class="free on ui_bg_bdcolor" target="_blank">马上阅读</a>
 <a href="javascript:;" class="addshelf" onclick="addShelf()">加入书架</a>
 <a href="{{.Data.Novel.ChapterURL}}" class="latestbtn" target="_blank">最新章节</a>
+<a href="javascript:;" class="latestbtn" onclick="voteNovel()">投推荐票</a>
 </div></div></div></div>
 <div class="work_content clearfixer" id="content-tab">
 <div class="header"><div class="tab fl j-content-tab">
 <a href="#brief"><span class="on">作品简介</span></a>
-<a href="#catalog"><span>目录({{.Data.Novel.ChapterCount}}章)</span></a></div></div>
+<a href="#catalog"><span>目录({{.Data.Novel.ChapterCount}}章)</span></a>
+<a href="#comment-tab"><span>书友评论</span></a></div></div>
 <div class="tabcontent j-content-main">
 <div class="tabcontent-1 clearfixer">
 <div class="column_left fl">
@@ -275,12 +286,33 @@ const novelTpl = headTpl + `
 {{if mod3 $i}}</li><li>{{end}}{{end}}
 </li></ul><div class="cl"></div></div></div>
 </div></div>
+<div class="wrap1200 catebg" id="comment-tab">
+<div class="cate-tit"><h2>书友评论</h2></div>
+<div style="padding:16px">
+{{if .User}}<form method="post" action="/novel/{{.Data.Novel.ID}}/comment">
+<textarea name="content" rows="3" style="width:100%" placeholder="说说你的看法" required></textarea>
+<p><button type="submit" style="background:#ed4259;color:#fff;border:0;padding:9px 26px;border-radius:4px">发表评论</button></p></form>
+{{else}}<p><a href="/user/user/login.html">登录</a>后才能评论</p>{{end}}
+{{range .Data.Comments}}<div style="border-bottom:1px solid #eee;padding:12px 0">
+<b>{{.User}}</b> <span style="color:#888">{{.TimeText}}</span>
+<a href="javascript:;" onclick="upComment({{.ID}},this)">赞({{.Up}})</a>
+<p>{{.Content}}</p>
+{{range .Replies}}<div style="margin-left:28px;border-left:3px solid #f3c;padding-left:10px">
+<b>{{.User}}</b> <span style="color:#888">{{.TimeText}}</span><p>{{.Content}}</p></div>{{end}}
+{{if $.User}}<form method="post" action="/novel/{{$.Data.Novel.ID}}/comment" style="margin-top:6px">
+<input type="hidden" name="pid" value="{{.ID}}">
+<input name="content" placeholder="回复" size="40" required><button>回复</button></form>{{end}}
+</div>{{end}}
+{{if not .Data.Comments}}<p>还没有评论，来抢沙发。</p>{{end}}
+</div></div>
+<script>function upComment(id,el){fetch('/comment/'+id+'/up',{method:'POST'}).then(function(){el.textContent='已赞'});}</script>
 <div class="block20"></div>
 <script>
 function addShelf(){var k='chuxin_bookshelf_v1';var list=[];try{list=JSON.parse(localStorage.getItem(k)||'[]')}catch(e){}
 var item={id:{{.Data.Novel.ID}},title:{{printf "%q" .Data.Novel.Title}},author:{{printf "%q" .Data.Novel.Author}},cover:{{printf "%q" .Data.Novel.Pic}},url:{{printf "%q" .Data.Novel.URL}}};
 list=list.filter(function(x){return x.id!==item.id});list.unshift(item);
-localStorage.setItem(k,JSON.stringify(list));alert('已加入书架');}
+localStorage.setItem(k,JSON.stringify(list));fetch('/api/bookshelf/add',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'novel_id={{.Data.Novel.ID}}'});alert('已加入书架');}
+function voteNovel(){fetch('/api/vote/{{.Data.Novel.ID}}',{method:'POST'}).then(function(r){return r.json()}).then(function(d){alert(d.ok?('投票成功，推荐票 '+d.recommend):d.msg)});}
 document.querySelectorAll('.j-content-tab a').forEach(function(a){a.addEventListener('click',function(){
 document.querySelectorAll('.j-content-tab span').forEach(function(s){s.classList.remove('on')});
 a.querySelector('span').classList.add('on');});});
@@ -291,28 +323,56 @@ const readerTpl = `<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="initial-scale=1, maximum-scale=1, user-scalable=no, width=device-width">
 <title>{{.Title}}</title>
-<link rel="stylesheet" href="/template/reader/{{if .Mobile}}wap{{else}}web{{end}}/css/style.css" type="text/css"/>
 <link rel="icon" href="/favicon.ico">
 <style>
-.cx-reader{max-width:860px;margin:0 auto;padding:16px 20px 60px;line-height:1.9;font-size:18px}
-.cx-reader h1{font-size:24px;text-align:center;margin:24px 0}
-.cx-reader p{text-indent:2em;margin:0 0 14px}
+*{box-sizing:border-box}body{margin:0;font-family:"Microsoft YaHei","PingFang SC",sans-serif;transition:background .2s,color .2s}
+body.theme-0{background:#f7f5f0;color:#262626}body.theme-1{background:#e8dcc3;color:#3a2f1d}
+body.theme-2{background:#dcefe0;color:#24382a}body.theme-3{background:#dde9f5;color:#22384d}
+body.theme-4{background:#f7e3ea;color:#472b36}body.theme-5{background:#e3e3e3;color:#333}
+body.theme-6{background:#16181c;color:#c9ccd1}
+.cx-top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid rgba(128,128,128,.25);flex-wrap:wrap}
+.cx-top a{text-decoration:none;color:inherit}.cx-top img{height:36px;vertical-align:middle}
+.cx-reader{margin:0 auto;padding:16px 20px 70px}
+.cx-reader h1{font-size:1.35em;text-align:center;margin:24px 0}
+.cx-reader p{text-indent:2em;margin:0 0 14px;word-break:break-word}
+.font-1{font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+.font-2{font-family:SimSun,"Songti SC",serif}
+.font-3{font-family:KaiTi,"Kaiti SC",serif}
 .cx-nav{display:flex;justify-content:space-between;gap:10px;margin:20px 0;flex-wrap:wrap}
-.cx-nav a{padding:8px 18px;border:1px solid #ddd;border-radius:4px;text-decoration:none;color:#333;background:#fff}
-.cx-top{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid #eee;background:#fff}
-.cx-top a{text-decoration:none;color:#333}
-.cx-top img{height:36px;vertical-align:middle}
+.cx-nav a{padding:9px 20px;border:1px solid rgba(128,128,128,.4);border-radius:4px;text-decoration:none;color:inherit}
+.cx-bar{position:fixed;right:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px;z-index:40}
+.cx-bar button,.cx-bottom button{padding:9px 10px;border:1px solid rgba(128,128,128,.4);border-radius:6px;background:rgba(255,255,255,.88);color:#333;cursor:pointer;font-size:14px}
+body.theme-6 .cx-bar button,body.theme-6 .cx-bottom button{background:rgba(40,42,48,.92);color:#ddd}
+.cx-bottom{display:none;position:fixed;left:0;right:0;bottom:0;z-index:40;padding:8px;gap:6px;justify-content:space-around;background:rgba(255,255,255,.92);border-top:1px solid rgba(128,128,128,.3)}
+body.theme-6 .cx-bottom{background:rgba(30,32,38,.95)}
+.cx-panel{display:none;position:fixed;z-index:50;background:#fff;color:#333;border-radius:10px;box-shadow:0 8px 40px rgba(0,0,0,.3);padding:18px;max-height:86vh;overflow:auto}
+.cx-panel.open{display:block}
+#cxSetting{right:70px;top:50%;transform:translateY(-50%);width:340px;max-width:92vw}
+#cxCatalog{left:0;top:0;bottom:0;width:340px;max-width:88vw;max-height:none;border-radius:0}
+#cxCatalog a{display:block;padding:8px 6px;color:#333;text-decoration:none;border-bottom:1px solid #f0f0f0;font-size:14px}
+#cxCatalog a.cur{color:#ed4259;font-weight:bold}
+#cxQR{right:70px;top:50%;transform:translateY(-50%);text-align:center}
+.cx-row{margin:14px 0}.cx-row b{display:block;margin-bottom:8px;font-size:14px}
+.cx-opt{display:inline-block;padding:6px 12px;margin:0 6px 6px 0;border:1px solid #ccc;border-radius:16px;cursor:pointer;font-size:14px;background:#fff}
+.cx-opt.act{border-color:#ed4259;color:#ed4259;font-weight:bold}
+.cx-swatch{width:34px;height:34px;border-radius:50%;padding:0;vertical-align:middle}
+.cx-close{float:right;border:0;background:none;font-size:20px;cursor:pointer}
+.cx-save{background:#ed4259;color:#fff;border:0;padding:9px 26px;border-radius:4px;cursor:pointer}
+.cx-cancel{background:#eee;border:0;padding:9px 26px;border-radius:4px;cursor:pointer;margin-left:8px}
+input[type=range]{width:100%}
+@media(max-width:760px){.cx-bar{display:none}.cx-bottom{display:flex}
+#cxSetting{right:4vw;left:4vw;width:auto}.cx-reader{padding:12px 16px 90px}.cx-top .crumb{display:none}}
 </style></head>
-<body class="theme-0 w800" data-bid="{{.Data.Novel.URL}}">
+<body class="theme-0" data-bid="{{.Data.Novel.URL}}">
 <div class="cx-top">
 <a href="/"><img src="/logo.png" alt="初心小说"></a>
-<span><a href="/">首页</a> &gt; <a href="{{.Data.Novel.CURL}}">{{.Data.Novel.CTitle}}</a> &gt;
+<span class="crumb"><a href="/">首页</a> &gt; <a href="{{.Data.Novel.CURL}}">{{.Data.Novel.CTitle}}</a> &gt;
 <a href="{{.Data.Novel.URL}}">{{.Data.Novel.Title}}</a></span>
-<a href="/user/bookshelf/index.html">我的书架</a></div>
-<div class="cx-reader">
+<span><a href="/user/bookshelf/index.html">我的书架</a> · <a href="{{.Data.Novel.URL}}">书页</a></span></div>
+<div class="cx-reader font-1" id="cxReader">
 <div class="cx-nav">
 {{if .Data.Prev}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html">上一章</a>{{else}}<a href="{{.Data.Novel.URL}}">返回目录</a>{{end}}
-<a href="{{.Data.Novel.URL}}#catalog">目录</a>
+<a href="javascript:;" onclick="togglePanel('cxCatalog')">目录</a>
 {{if .Data.Next}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Next.Key}}.html">下一章</a>{{else}}<a href="{{.Data.Novel.URL}}">返回书页</a>{{end}}
 </div>
 <h1 class="j_chapterName">{{.Data.Chapter.Title}}</h1>
@@ -322,17 +382,145 @@ const readerTpl = `<!DOCTYPE html>
 </div>
 <div class="cx-nav">
 {{if .Data.Prev}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html">上一章</a>{{else}}<a href="{{.Data.Novel.URL}}">返回目录</a>{{end}}
-<a href="{{.Data.Novel.URL}}#catalog">目录</a>
+<a href="javascript:;" onclick="togglePanel('cxCatalog')">目录</a>
 {{if .Data.Next}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Next.Key}}.html">下一章</a>{{else}}<a href="{{.Data.Novel.URL}}">返回书页</a>{{end}}
 </div></div>
+
+<div class="cx-bar">
+<button onclick="togglePanel('cxCatalog')">目录</button>
+<button onclick="togglePanel('cxSetting')">设置</button>
+<button onclick="togglePanel('cxQR');makeQR()">手机</button>
+<button onclick="addShelf()">书架</button>
+<button onclick="location.href='{{.Data.Novel.URL}}'">书页</button>
+<button onclick="vote()">投票</button>
+<button onclick="location.href='{{.Data.Novel.URL}}#comment-tab'">评论</button>
+<button onclick="window.scrollTo({top:0,behavior:'smooth'})">顶部</button>
+</div>
+<div class="cx-bottom">
+<button onclick="togglePanel('cxCatalog')">目录</button>
+<button onclick="togglePanel('cxProgress')">进度</button>
+<button onclick="togglePanel('cxSetting')">设置</button>
+<button id="cxNightBtn" onclick="toggleNight()">夜间</button>
+<button onclick="location.href='{{.Data.Novel.URL}}#comment-tab'">评论</button>
+</div>
+
+<div class="cx-panel" id="cxCatalog">
+<button class="cx-close" onclick="togglePanel('cxCatalog')">×</button>
+<h3>{{.Data.Novel.Title}} · 目录（{{len .Data.Chapters}}章）</h3>
+{{range $i, $c := .Data.Chapters}}<a href="/book/{{$.Data.Novel.ID}}/{{$c.Key}}.html" {{if eq $i $.Data.Index}}class="cur" id="cxCurChap"{{end}}>{{$c.Title}}</a>{{end}}
+</div>
+
+<div class="cx-panel" id="cxProgress" style="left:4vw;right:4vw;bottom:70px">
+<button class="cx-close" onclick="togglePanel('cxProgress')">×</button>
+<div class="cx-row"><b>阅读进度：第 {{add .Data.Index 1}} / {{len .Data.Chapters}} 章</b>
+<input type="range" id="cxProg" min="0" max="{{add (len .Data.Chapters) -1}}" value="{{.Data.Index}}"
+onchange="jumpChapter(this.value)">
+<div style="display:flex;justify-content:space-between">
+{{if .Data.Prev}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html">上一章</a>{{else}}<span></span>{{end}}
+{{if .Data.Next}}<a href="/book/{{.Data.Novel.ID}}/{{.Data.Next.Key}}.html">下一章</a>{{end}}
+</div></div></div>
+
+<div class="cx-panel" id="cxQR">
+<button class="cx-close" onclick="togglePanel('cxQR')">×</button>
+<h4>手机扫码阅读</h4><div id="cxQRCode"></div><p>使用手机扫码阅读本章</p>
+</div>
+
+<div class="cx-panel" id="cxSetting">
+<button class="cx-close" onclick="cancelSetting()">×</button>
+<h3 style="margin-top:0">设置</h3>
+<div class="cx-row"><b>阅读主题</b><span id="cxThemes"></span></div>
+<div class="cx-row"><b>正文字体</b><span id="cxFonts"></span></div>
+<div class="cx-row"><b>字体大小 <span id="cxFontSizeVal"></span></b>
+<button class="cx-opt" onclick="stepFont(-2)">A-</button>
+<input type="range" id="cxFontRange" min="14" max="30" step="1" style="width:55%;vertical-align:middle">
+<button class="cx-opt" onclick="stepFont(2)">A+</button></div>
+<div class="cx-row"><b>行距</b><span id="cxLines"></span></div>
+<div class="cx-row"><b>页面宽度</b><span id="cxWidths"></span></div>
+<div class="cx-row"><b>阅读方式</b><span id="cxModes"></span></div>
+<div class="cx-row"><button class="cx-save" onclick="saveSetting()">保存</button>
+<button class="cx-cancel" onclick="cancelSetting()">取消</button>
+<button class="cx-cancel" onclick="resetSetting()">恢复默认</button></div>
+</div>
+
+<script src="/template/reader/web/js/jquery.min.js"></script>
+<script src="/template/reader/web/js/jquery.qrcode.min.js"></script>
 <script>
 window.book={Info:{Id:{{.Data.Novel.ID}},Name:{{printf "%q" .Data.Novel.Title}},authorName:{{printf "%q" .Data.Novel.Author}},cover:{{printf "%q" .Data.Novel.Pic}},url:{{printf "%q" .Data.Novel.URL}}},
 chapter:{id:{{printf "%q" .Data.Chapter.Key}},title:{{printf "%q" .Data.Chapter.Title}}},
 url:{{printf "%q" .Data.Novel.URL}},chapterUrl:"/book/{{.Data.Novel.ID}}/chapterId.html"};
+var chapKeys=[{{range .Data.Chapters}}{{printf "%q" .Key}},{{end}}];
+var prevURL={{if .Data.Prev}}"/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html"{{else}}""{{end}};
+var nextURL={{if .Data.Next}}"/book/{{.Data.Novel.ID}}/{{.Data.Next.Key}}.html"{{else}}""{{end}};
+var DEF={theme:0,font:1,size:18,line:1.9,width:800,mode:0};
+var cfg=Object.assign({},DEF), saved=Object.assign({},DEF);
+try{saved=Object.assign({},DEF,JSON.parse(localStorage.getItem('chuxin_reader_cfg')||'{}'));cfg=Object.assign({},saved);}catch(e){}
+var THEMES=[['默认','#f7f5f0'],['牛皮纸','#e8dcc3'],['淡绿色','#dcefe0'],['淡蓝色','#dde9f5'],['淡粉色','#f7e3ea'],['灰色','#e3e3e3'],['黑色','#16181c']];
+function opts(el,items,key,fmt){var box=document.getElementById(el);box.innerHTML='';
+items.forEach(function(it,i){var s=document.createElement('span');s.className='cx-opt'+(cfg[key]===it[0]?' act':'');
+if(fmt==='swatch'){s.className+=' cx-swatch';s.style.background=it[2];s.title=it[1];}
+else s.textContent=it[1];
+s.onclick=function(){cfg[key]=it[0];apply();buildOpts();};box.appendChild(s);});}
+function buildOpts(){
+opts('cxThemes',THEMES.map(function(t,i){return[i,t[0],t[1]]}),'theme','swatch');
+opts('cxFonts',[[1,'雅黑'],[2,'宋体'],[3,'楷书']],'font');
+opts('cxLines',[[1.6,'紧凑'],[1.9,'适中'],[2.2,'宽松']],'line');
+opts('cxWidths',[[640,'640'],[800,'800'],[900,'900'],[1280,'1280']],'width');
+opts('cxModes',[[0,'上下滚动'],[1,'左右翻页']],'mode');
+document.getElementById('cxFontRange').value=cfg.size;
+document.getElementById('cxFontSizeVal').textContent=cfg.size+'px';
+document.getElementById('cxNightBtn').textContent=cfg.theme===6?'日间':'夜间';
+}
+function apply(){document.body.className='theme-'+cfg.theme;
+var rd=document.getElementById('cxReader');
+rd.className='cx-reader font-'+cfg.font;
+rd.style.fontSize=cfg.size+'px';rd.style.lineHeight=cfg.line;
+rd.style.maxWidth=(window.innerWidth<=760?'100%':cfg.width+'px');}
+function stepFont(d){cfg.size=Math.min(30,Math.max(14,cfg.size+d));apply();buildOpts();}
+document.getElementById('cxFontRange').addEventListener('input',function(){cfg.size=+this.value;apply();buildOpts();});
+function saveSetting(){saved=Object.assign({},cfg);
+localStorage.setItem('chuxin_reader_cfg',JSON.stringify(saved));
+togglePanel('cxSetting',false);}
+function cancelSetting(){cfg=Object.assign({},saved);apply();buildOpts();togglePanel('cxSetting',false);}
+function resetSetting(){cfg=Object.assign({},DEF);apply();buildOpts();}
+function toggleNight(){cfg.theme=cfg.theme===6?0:6;saved.theme=cfg.theme;
+localStorage.setItem('chuxin_reader_cfg',JSON.stringify(saved));apply();buildOpts();}
+function togglePanel(id,force){var el=document.getElementById(id);
+var open=force!==undefined?force:!el.classList.contains('open');
+document.querySelectorAll('.cx-panel').forEach(function(p){p.classList.remove('open')});
+if(open){el.classList.add('open');
+if(id==='cxCatalog'){var cur=document.getElementById('cxCurChap');if(cur)cur.scrollIntoView({block:'center'});}}}
+function jumpChapter(i){if(chapKeys[i])location.href='/book/{{.Data.Novel.ID}}/'+chapKeys[i]+'.html';}
+var qrDone=false;
+function makeQR(){if(qrDone||!window.jQuery||!jQuery.fn.qrcode)return;qrDone=true;
+jQuery('#cxQRCode').qrcode({width:160,height:160,text:location.href});}
+function addShelf(){var k='chuxin_bookshelf_v1';var list=[];
+try{list=JSON.parse(localStorage.getItem(k)||'[]')}catch(e){}
+var item={id:book.Info.Id,title:book.Info.Name,author:book.Info.authorName,cover:book.Info.cover,url:book.Info.url};
+list=list.filter(function(x){return x.id!==item.id});list.unshift(item);
+localStorage.setItem(k,JSON.stringify(list));
+fetch('/api/bookshelf/add',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+body:'novel_id='+book.Info.Id+'&chapter_key='+encodeURIComponent(book.chapter.id)});
+alert('已加入书架');}
+function vote(){fetch('/api/vote/'+book.Info.Id,{method:'POST'}).then(function(r){return r.json()})
+.then(function(d){alert(d.ok?('投票成功，推荐票 '+d.recommend):d.msg)});}
 document.addEventListener('keydown',function(e){
-{{if .Data.Prev}}if(e.key==='ArrowLeft')location.href="/book/{{.Data.Novel.ID}}/{{.Data.Prev.Key}}.html";{{end}}
-{{if .Data.Next}}if(e.key==='ArrowRight')location.href="/book/{{.Data.Novel.ID}}/{{.Data.Next.Key}}.html";{{end}}
-});
+if(e.key==='ArrowLeft'&&prevURL)location.href=prevURL;
+if(e.key==='ArrowRight'&&nextURL)location.href=nextURL;
+if(cfg.mode===1&&e.key===' '){e.preventDefault();window.scrollBy(0,window.innerHeight*0.9);}});
+var tx=0,ty=0;
+document.addEventListener('touchstart',function(e){tx=e.touches[0].clientX;ty=e.touches[0].clientY;},{passive:true});
+document.addEventListener('touchend',function(e){
+var dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;
+if(cfg.mode===1&&Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5){
+if(dx<0&&nextURL)location.href=nextURL;
+if(dx>0&&prevURL)location.href=prevURL;}});
+document.getElementById('cxReader').addEventListener('click',function(e){
+if(cfg.mode!==1||e.target.closest('a'))return;
+var x=e.clientX/window.innerWidth;
+if(x<0.3&&prevURL)location.href=prevURL;
+else if(x>0.7&&nextURL)location.href=nextURL;});
+window.addEventListener('resize',apply);
+apply();buildOpts();
 </script>
 <script type="text/javascript" src="{{.TplPath}}js/reading-history.js?v=20261220"></script>
 </body></html>`
@@ -389,9 +577,17 @@ const rankHitsTpl = headTpl + `
 const newsTpl = headTpl + `
 <div class="body-bg"><div class="wrap"><div class="containerbox">
 <div class="block10"></div>
-<div class="wrap1200"><div class="goodbookbox"><span class="titmenu">文章</span>
-<p style="padding:30px">暂无文章</p></div></div>
-</div></div></div><div class="block20"></div>
+<div class="wrap1200 ranklist"><div class="right-cont-box fl rankdata">
+<div class="comment-r-menu"><span class="titmenu">文章</span></div>
+<div class="rankdatacont">{{range .Data.News}}
+<div style="padding:16px;border-bottom:1px solid #eee">
+<h3><a href="{{.URL}}">{{.Title}}</a></h3>
+<p style="color:#888">{{.DateText}} · 阅读 {{.Hits}}</p><p>{{.Intro}}</p></div>{{end}}
+{{if not .Data.News}}<p style="padding:30px">暂无文章</p>{{end}}
+</div></div>
+<div class="search-result-r fr"><div class="titmenu">大家都看</div>
+{{range .Data.Hot}}{{template "bookblock" .}}{{end}}</div>
+</div></div></div></div><div class="block20"></div>
 {{template "footer" .}}`
 
 const loginTpl = headTpl + `
@@ -404,7 +600,7 @@ const loginTpl = headTpl + `
 <p><input name="username" placeholder="用户名" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p><input name="password" type="password" placeholder="密码" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p><button type="submit" style="width:100%;padding:11px;background:#ed4259;color:#fff;border:0;border-radius:4px">登录</button></p>
-<p>还没有账号？<a href="/user/user/reg.html">注册</a></p></form>
+<p>还没有账号？<a href="/user/user/reg.html">注册</a> · <a href="/user/user/forgetpwd.html">忘记密码</a></p></form>
 </div></div></div></div></div>
 {{template "footer" .}}`
 
@@ -418,7 +614,7 @@ const regTpl = headTpl + `
 <p><input name="username" placeholder="用户名" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p><input name="password" type="password" placeholder="密码（至少6位）" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p><button type="submit" style="width:100%;padding:11px;background:#ed4259;color:#fff;border:0;border-radius:4px">注册</button></p>
-<p>已有账号？<a href="/user/user/login.html">登录</a></p></form>
+<p>已有账号？<a href="/user/user/login.html">登录</a> · 注册即同意<a href="/user/user/pact.html">用户服务协议</a></p></form>
 </div></div></div></div></div>
 {{template "footer" .}}`
 
@@ -431,12 +627,18 @@ const shelfTpl = headTpl + `
 <div class="history-list" data-reading-history></div></div></div>
 <div class="block10"></div>
 <div class="wrap1200"><div class="goodbookbox"><span class="titmenu">我的书架</span>
+<div style="padding:16px">{{range .Data.Shelf}}
+<div style="display:inline-block;width:130px;margin:10px;text-align:center;vertical-align:top">
+<a href="{{.Novel.URL}}"><img src="{{.Novel.Pic}}" style="width:110px;height:146px;object-fit:cover"></a>
+<div><a href="{{.Novel.URL}}">{{.Novel.Title}}</a></div>
+{{if .ChapterKey}}<div><a href="/book/{{.Novel.ID}}/{{.ChapterKey}}.html">继续阅读</a></div>{{end}}
+<form method="post" action="/api/bookshelf/del"><input type="hidden" name="novel_id" value="{{.Novel.ID}}"><button>移出</button></form></div>{{end}}</div>
 <div id="shelf" style="padding:16px"></div></div></div>
 </div></div></div><div class="block20"></div>
 <script>
 (function(){var list=[];try{list=JSON.parse(localStorage.getItem('chuxin_bookshelf_v1')||'[]')}catch(e){}
 var box=document.getElementById('shelf');
-if(!list.length){box.innerHTML='<p>书架还是空的，去<a href="/all.html">书库</a>挑一本吧。</p>';return;}
+if(!list.length){box.innerHTML='<p>本机书架还是空的，去<a href="/all.html">书库</a>挑一本吧。</p>';return;}
 box.innerHTML=list.map(function(x){return '<div style="display:inline-block;width:130px;margin:10px;vertical-align:top;text-align:center">'
 +'<a href="'+x.url+'"><img src="'+x.cover+'" style="width:110px;height:146px;object-fit:cover"></a>'
 +'<div><a href="'+x.url+'">'+x.title+'</a></div><div style="color:#888">'+(x.author||'')+'</div></div>'}).join('');})();
@@ -490,4 +692,5 @@ func initTemplates() {
 		tmpls[name] = t
 	}
 	initAdminTemplates(funcs)
+	initFeatureTemplates(funcs)
 }
