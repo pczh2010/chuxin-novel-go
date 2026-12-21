@@ -32,15 +32,6 @@ func featureRoutes(r chi.Router) {
 	r.Post("/user/user/forgetpwd.html", forgetPost)
 	r.Get("/user/comment/index.html", myComments)
 	r.Get("/user/recentread/index.html", recentPage)
-	r.Get("/admin/users", adminUsers)
-	r.Post("/admin/users/{id}/toggle", adminUserToggle)
-	r.Get("/admin/comments", adminComments)
-	r.Post("/admin/comments/{id}/delete", adminCommentDelete)
-	r.Get("/admin/news", adminNews)
-	r.Post("/admin/news", adminNewsSave)
-	r.Post("/admin/news/{id}/delete", adminNewsDelete)
-	r.Get("/admin/collect", adminCollect)
-	r.Post("/admin/collect/{id}/toggle", adminCollectToggle)
 }
 
 func currentUserID(r *http.Request) (int, string) {
@@ -317,11 +308,11 @@ func userPasswordPost(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	var stored string
 	db.QueryRow("SELECT password FROM ky_user WHERE id=?", uid).Scan(&stored)
-	if stored != md5hex(r.FormValue("old")) || len(r.FormValue("new")) < 6 {
+	if !pwMatch(stored, r.FormValue("old")) || len(r.FormValue("new")) < 6 {
 		http.Redirect(w, r, "/user/user/password.html?err=原密码不对或新密码少于6位", 302)
 		return
 	}
-	db.Exec("UPDATE ky_user SET password=?,update_time=? WHERE id=?", md5hex(r.FormValue("new")), timeNow(), uid)
+	db.Exec("UPDATE ky_user SET password=?,update_time=? WHERE id=?", pwHash(r.FormValue("new")), timeNow(), uid)
 	http.Redirect(w, r, "/user/user/password.html?msg=密码已修改", 302)
 }
 
@@ -348,7 +339,7 @@ func forgetPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/user/user/forgetpwd.html?err=账号与注册邮箱对不上，或新密码少于6位（没填过邮箱的账号请联系管理员）", 302)
 		return
 	}
-	db.Exec("UPDATE ky_user SET password=?,update_time=? WHERE id=?", md5hex(pw), timeNow(), id)
+	db.Exec("UPDATE ky_user SET password=?,update_time=? WHERE id=?", pwHash(pw), timeNow(), id)
 	http.Redirect(w, r, "/user/user/login.html?err=密码已重置，请登录", 302)
 }
 
@@ -382,130 +373,6 @@ func recentPage(w http.ResponseWriter, r *http.Request) {
 	p := basePage(r, "阅读记录-初心小说", 0)
 	p.Data = map[string]string{}
 	render(w, "recent", p)
-}
-
-// --- 后台补齐 ---
-func adminUsers(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	type row struct {
-		ID, Status, Recommend int
-		Username, Email       string
-		CreateTime            int64
-	}
-	rows, _ := db.Query("SELECT id,username,IFNULL(email,''),status,recommend,create_time FROM ky_user ORDER BY id DESC LIMIT 200")
-	var out []row
-	if rows != nil {
-		defer rows.Close()
-		for rows.Next() {
-			var x row
-			rows.Scan(&x.ID, &x.Username, &x.Email, &x.Status, &x.Recommend, &x.CreateTime)
-			out = append(out, x)
-		}
-	}
-	renderAdmin(w, "adminusers", map[string]interface{}{"Users": out})
-}
-
-func adminUserToggle(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	db.Exec("UPDATE ky_user SET status=IF(status=1,0,1) WHERE id=?", atoi(chi.URLParam(r, "id")))
-	http.Redirect(w, r, "/admin/users", 302)
-}
-
-func adminComments(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	type row struct {
-		ID, MID, Up, Status int
-		Content, User, Book string
-		CreateTime          int64
-	}
-	rows, _ := db.Query(`SELECT c.id,c.mid,c.content,c.up,c.status,c.create_time,IFNULL(u.username,''),IFNULL(n.title,'')
-		FROM ky_comment c LEFT JOIN ky_user u ON u.id=c.uid LEFT JOIN ky_novel n ON n.id=c.mid
-		ORDER BY c.id DESC LIMIT 200`)
-	var out []row
-	if rows != nil {
-		defer rows.Close()
-		for rows.Next() {
-			var x row
-			rows.Scan(&x.ID, &x.MID, &x.Content, &x.Up, &x.Status, &x.CreateTime, &x.User, &x.Book)
-			out = append(out, x)
-		}
-	}
-	renderAdmin(w, "admincomments", map[string]interface{}{"Comments": out})
-}
-
-func adminCommentDelete(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	db.Exec("UPDATE ky_comment SET status=0 WHERE id=?", atoi(chi.URLParam(r, "id")))
-	http.Redirect(w, r, "/admin/comments", 302)
-}
-
-func adminNews(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	renderAdmin(w, "adminnews", map[string]interface{}{"News": queryNews(100, false)})
-}
-
-func adminNewsSave(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	r.ParseForm()
-	id := atoi(r.FormValue("id"))
-	if id == 0 {
-		db.Exec("INSERT INTO ky_news(category,title,pic,content,status,create_time,update_time) VALUES(31,?,?,?,?,?,?)",
-			r.FormValue("title"), r.FormValue("pic"), r.FormValue("content"), atoi(r.FormValue("status")), timeNow(), timeNow())
-	} else {
-		db.Exec("UPDATE ky_news SET title=?,pic=?,content=?,status=?,update_time=? WHERE id=?",
-			r.FormValue("title"), r.FormValue("pic"), r.FormValue("content"), atoi(r.FormValue("status")), timeNow(), id)
-	}
-	http.Redirect(w, r, "/admin/news", 302)
-}
-
-func adminNewsDelete(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	db.Exec("DELETE FROM ky_news WHERE id=?", atoi(chi.URLParam(r, "id")))
-	http.Redirect(w, r, "/admin/news", 302)
-}
-
-func adminCollect(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	type row struct {
-		ID, Status          int
-		Title, Source, Rule string
-		UpdateTime          int64
-	}
-	rows, _ := db.Query("SELECT id,title,IFNULL(source_url,''),status,update_time FROM ky_collect ORDER BY id")
-	var out []row
-	if rows != nil {
-		defer rows.Close()
-		for rows.Next() {
-			var x row
-			rows.Scan(&x.ID, &x.Title, &x.Source, &x.Status, &x.UpdateTime)
-			out = append(out, x)
-		}
-	}
-	renderAdmin(w, "admincollect", map[string]interface{}{"Collects": out})
-}
-
-func adminCollectToggle(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
-	db.Exec("UPDATE ky_collect SET status=IF(status=1,0,1) WHERE id=?", atoi(chi.URLParam(r, "id")))
-	http.Redirect(w, r, "/admin/collect", 302)
 }
 
 func initFeatureTemplates(funcs template.FuncMap) {
@@ -581,43 +448,5 @@ func initFeatureTemplates(funcs template.FuncMap) {
 	}
 	for name, body := range pages {
 		tmpls[name] = template.Must(template.New(name).Funcs(funcs).Parse(shared + body))
-	}
-	adminPages := map[string]string{
-		"adminusers": adminHead + `<div class="card"><h3>用户管理</h3>
-<table><tr><th>ID</th><th>用户名</th><th>邮箱</th><th>推荐票</th><th>状态</th><th>操作</th></tr>
-{{range .Users}}<tr><td>{{.ID}}</td><td>{{.Username}}</td><td>{{.Email}}</td><td>{{.Recommend}}</td>
-<td>{{if eq .Status 1}}正常{{else}}已停用{{end}}</td>
-<td><form method="post" action="/admin/users/{{.ID}}/toggle"><button>{{if eq .Status 1}}停用{{else}}启用{{end}}</button></form></td></tr>{{end}}
-</table></div></main></body></html>`,
-		"admincomments": adminHead + `<div class="card"><h3>评论管理</h3>
-<table><tr><th>ID</th><th>书</th><th>用户</th><th>内容</th><th>赞</th><th>状态</th><th>操作</th></tr>
-{{range .Comments}}<tr><td>{{.ID}}</td><td>{{.Book}}</td><td>{{.User}}</td><td>{{.Content}}</td><td>{{.Up}}</td>
-<td>{{if eq .Status 1}}正常{{else}}已删{{end}}</td>
-<td><form method="post" action="/admin/comments/{{.ID}}/delete"><button>删除</button></form></td></tr>{{end}}
-</table></div></main></body></html>`,
-		"adminnews": adminHead + `<div class="card"><h3>文章管理</h3>
-{{range .News}}<form method="post" action="/admin/news" style="border-bottom:1px solid #eee;padding:10px 0">
-<input type="hidden" name="id" value="{{.ID}}">
-<input name="title" value="{{.Title}}" size="40"><input name="pic" value="{{.Pic}}" placeholder="封面" size="24">
-<select name="status"><option value="1" {{if eq .Status 1}}selected{{end}}>发布</option>
-<option value="0" {{if eq .Status 0}}selected{{end}}>草稿</option></select>
-<br><textarea name="content" rows="4" cols="90">{{.Content}}</textarea>
-<button>保存</button></form>
-<form method="post" action="/admin/news/{{.ID}}/delete" onsubmit="return confirm('删除这篇文章？')"><button>删除</button></form>{{end}}
-<h4>新增文章</h4><form method="post" action="/admin/news">
-<input name="title" placeholder="标题" size="40"><input name="pic" placeholder="封面" size="24">
-<select name="status"><option value="1">发布</option><option value="0">草稿</option></select>
-<br><textarea name="content" rows="5" cols="90" placeholder="正文"></textarea><button>新增</button></form>
-</div></main></body></html>`,
-		"admincollect": adminHead + `<div class="card"><h3>采集管理</h3>
-<p>采集由 Go 子命令 + cron 执行（多出口限速），此处启停规则状态。</p>
-<table><tr><th>ID</th><th>规则</th><th>源站</th><th>状态</th><th>操作</th></tr>
-{{range .Collects}}<tr><td>{{.ID}}</td><td>{{.Title}}</td><td>{{.Source}}</td>
-<td>{{if eq .Status 1}}启用{{else}}停用{{end}}</td>
-<td><form method="post" action="/admin/collect/{{.ID}}/toggle"><button>{{if eq .Status 1}}停用{{else}}启用{{end}}</button></form></td></tr>{{end}}
-</table></div></main></body></html>`,
-	}
-	for name, body := range adminPages {
-		tmpls[name] = template.Must(template.New(name).Funcs(funcs).Parse(body))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"crypto/hmac"
 	"crypto/md5"
+	"crypto/sha1"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
@@ -121,6 +122,7 @@ func stripTags(s string) string {
 	re := regexp.MustCompile(`<[^>]*>`)
 	s = re.ReplaceAllString(s, "")
 	s = html.UnescapeString(s)
+	s = stripSpacePlaceholders(s)
 	return strings.TrimSpace(s)
 }
 
@@ -404,6 +406,22 @@ func md5hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// pwHash replicates the original KyxsCMS think_ucenter_md5:
+// md5(sha1(password) . key). Admin (ky_member) and user (ky_user)
+// passwords in the database are stored with this hash, not plain md5.
+func pwHash(s string) string {
+	if s == "" {
+		return ""
+	}
+	return md5hex(fmt.Sprintf("%x", sha1.Sum([]byte(s))) + "HXyiyuanhuanlego")
+}
+
+// pwMatch accepts the original hash, plus plain md5 for any account
+// registered while the Go version stored plain md5.
+func pwMatch(stored, pw string) bool {
+	return stored == pwHash(pw) || stored == md5hex(pw)
+}
+
 func bumpHits(id int) {
 	go db.Exec("UPDATE ky_novel SET hits=hits+1,hits_day=hits_day+1,hits_week=hits_week+1,hits_month=hits_month+1 WHERE id=?", id)
 }
@@ -452,7 +470,7 @@ func main() {
 	r.Handle("/apple-touch-icon.png", staticHandler())
 	r.Handle("/icon-192.png", staticHandler())
 	r.Handle("/robots.txt", staticHandler())
-	adminRoutes(r)
+	adminOrigRoutes(r)
 	featureRoutes(r)
 	log.Println("chuxin-go listening", addr, "site", siteDir)
 	log.Fatal(http.ListenAndServe(addr, r))

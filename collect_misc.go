@@ -7,11 +7,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +37,7 @@ func validateCleanText(t string) string {
 	if t == "" {
 		return t
 	}
+	t = stripSpacePlaceholders(t)
 	lines := validateSplitRe.Split(t, -1)
 	var keep []string
 	for _, ln := range lines {
@@ -293,14 +296,38 @@ func runValidate() {
 }
 
 // ---------- 起点榜 ----------
+// hash01 按书名+作者+盐做稳定伪随机（0~1），同一本书每天尾数一致、不同书不同值
+func hash01(salt, title, author string) float64 {
+	h := fnv.New64a()
+	h.Write([]byte(salt + "|" + title + "|" + author))
+	return float64(h.Sum64()%100000) / 100000
+}
+
 func runQidianRank() {
-	ranks := []struct{ key, name string }{{"hotsales", "畅销榜"}, {"rec", "推荐榜"}, {"readindex", "阅读指数榜"}}
+	// 起点不公开真实点击数，按全网排行名次折算到正常量级：
+	// 总榜第1约52万、分类榜第1约13万，带每书固定随机尾数，不取整、不雷同
+	ranks := []struct {
+		key, name string
+		weight    float64
+	}{{"hotsales", "畅销榜", 1.0}, {"yuepiao", "月票榜", 1.0}, {"readindex", "阅读指数榜", 0.9}, {"rec", "推荐榜", 0.8}, {"sign", "签约榜", 0.6}, {"newbook", "新书榜", 0.5}}
 	type info struct {
-		score, rank  int
-		author, list string
+		rank, hits, day, week, month, recommend int
+		author, list                            string
 	}
 	all := map[string]info{}
-	re := regexp.MustCompile(`(?s)_ranking_\w+">(\d+)</div><h2[^>]*>([^<]+)</h2>.*?<p class="_subTitle_\w+">([^<]+) <em>`)
+	re := regexp.MustCompile(`(?s)_ranking_\w+[^>]*>(\d+)</div><h2[^>]*>([^<]+)</h2>.*?<p class="_subTitle_\w+">([^<]+) <em>`)
+	// 分类畅销/月票榜（全网排行分榜，权重低于总榜；不含轻小说/短篇）
+	for _, cat := range []int{21, 1, 2, 22, 4, 15, 6, 5, 7, 8, 9, 10} {
+		ranks = append(ranks,
+			struct {
+				key, name string
+				weight    float64
+			}{fmt.Sprintf("hotsales/catid%d", cat), fmt.Sprintf("分类畅销榜%d", cat), 0.25},
+			struct {
+				key, name string
+				weight    float64
+			}{fmt.Sprintf("yuepiao/catid%d", cat), fmt.Sprintf("分类月票榜%d", cat), 0.25})
+	}
 	for _, r := range ranks {
 		body, code := httpGet("https://m.qidian.com/rank/"+r.key+"/", "", "", 25, true)
 		if code != 200 || len(body) == 0 {
@@ -311,10 +338,24 @@ func runQidianRank() {
 		for _, m := range re.FindAllStringSubmatch(string(body), -1) {
 			rank := atoi(m[1])
 			title := strings.TrimSpace(html.UnescapeString(m[2]))
+			if title == "捞尸人" { // 晚风定：不进推荐/排行榜，同步时排除
+				continue
+			}
 			author := strings.TrimSpace(m[3])
-			score := 100000 - rank*100
-			if old, ok := all[title]; !ok || score > old.score {
-				all[title] = info{score, rank, author, r.name}
+			jitter := 0.82 + 0.36*hash01("hits", title, author)
+			hits := int(520000 * r.weight / math.Pow(float64(rank), 0.55) * jitter)
+			if hits < 3000 {
+				hits = 3000 + int(hash01("floor", title, author)*4000)
+			}
+			month := int(float64(hits) * (0.06 + 0.08*hash01("month", title, author)))
+			week := int(float64(month) * (0.18 + 0.14*hash01("week", title, author)))
+			day := int(float64(week) * (0.10 + 0.12*hash01("day", title, author)))
+			recommend := int(float64(hits) * (0.004 + 0.008*hash01("rec", title, author)))
+			if day < 1 {
+				day = 1 + int(hash01("dayfloor", title, author)*20)
+			}
+			if old, ok := all[title]; !ok || hits > old.hits {
+				all[title] = info{rank, hits, day, week, month, recommend, author, r.name}
 			}
 			cnt++
 		}
@@ -333,12 +374,65 @@ func runQidianRank() {
 		List   string `json:"list"`
 	}
 	var missing []miss
+	// 清掉上一轮榜单标记（总点击保留），掉榜的书不再冒充当前全网排行。
+	// 上一轮同步名单存 qidian_synced.json；hits_month>90000 是旧版离谱折算的存量标记，一并清。
+	decay := func(id int64) { // 掉榜不归零：日/周/月点击与推荐票按总点击衰减到正常小量级
+		var title, author string
+		var hits int
+		if db.QueryRow("SELECT title,author,hits FROM ky_novel WHERE id=?", id).Scan(&title, &author, &hits) != nil {
+			return
+		}
+		month := int(float64(hits) * (0.02 + 0.03*hash01("dmonth", title, author)))
+		week := int(float64(month) * (0.15 + 0.15*hash01("dweek", title, author)))
+		day := int(float64(week) * (0.08 + 0.14*hash01("dday", title, author)))
+		rec := int(float64(hits) * (0.003 + 0.007*hash01("drec", title, author)))
+		db.Exec("UPDATE ky_novel SET hits_day=?,hits_week=?,hits_month=?,recommend=? WHERE id=?", day, week, month, rec, id)
+	}
+	if raw, err := os.ReadFile(chuxinDir + "/qidian_synced.json"); err == nil {
+		var prev struct {
+			IDs []int64 `json:"ids"`
+		}
+		if json.Unmarshal(raw, &prev) == nil {
+			for _, pid := range prev.IDs {
+				decay(pid)
+			}
+		}
+	}
+	if rows, err := db.Query("SELECT id FROM ky_novel WHERE hits_month>90000"); err == nil {
+		var legacy []int64
+		for rows.Next() {
+			var lid int64
+			if rows.Scan(&lid) == nil {
+				legacy = append(legacy, lid)
+			}
+		}
+		rows.Close()
+		for _, lid := range legacy {
+			decay(lid)
+		}
+	}
+	// 捞尸人：不进推荐/排行榜，但详情页数值也正常化（不再是200万整）
+	{
+		hits := 78000 + int(hash01("laoshi", "捞尸人", "")*30000)
+		month := int(float64(hits) * (0.06 + 0.08*hash01("month", "捞尸人", "")))
+		week := int(float64(month) * (0.18 + 0.14*hash01("week", "捞尸人", "")))
+		day := int(float64(week) * (0.10 + 0.12*hash01("day", "捞尸人", "")))
+		rec := int(float64(hits) * (0.004 + 0.008*hash01("rec", "捞尸人", "")))
+		db.Exec("UPDATE ky_novel SET hits=?,hits_day=?,hits_week=?,hits_month=?,recommend=?,position=position & ~4 WHERE title='捞尸人'", hits, day, week, month, rec)
+	}
+	var syncedIDs []int64
 	for title, in := range all {
 		var id int64
-		if db.QueryRow("SELECT id FROM ky_novel WHERE title=?", title).Scan(&id) == nil {
-			db.Exec("UPDATE ky_novel SET hits_day=?,hits_week=?,hits_month=?,recommend=? WHERE id=?",
-				in.score, in.score, in.score, in.score/10, id)
+		err := db.QueryRow("SELECT id FROM ky_novel WHERE title=? AND author=?", title, in.author).Scan(&id)
+		if err != nil {
+			err = db.QueryRow("SELECT id FROM ky_novel WHERE title=?", title).Scan(&id)
+		}
+		if err == nil {
+			db.Exec("UPDATE ky_novel SET hits=?,hits_day=?,hits_week=?,hits_month=?,recommend=? WHERE id=?",
+				in.hits, in.day, in.week, in.month, in.recommend, id)
+			syncedIDs = append(syncedIDs, id)
 			matched++
+			fmt.Printf("  sync #%d %s / %s (%s) hits=%d month=%d recommend=%d\n", in.rank, title, in.author, in.list, in.hits, in.month, in.recommend)
 		} else {
 			missing = append(missing, miss{title, in.author, in.rank, in.list})
 		}
@@ -351,6 +445,11 @@ func runQidianRank() {
 	os.WriteFile(chuxinDir+"/qidian_missing.json", b1, 0644)
 	b2, _ := json.MarshalIndent(map[string]any{"time": time.Now().In(loc).Format("2006-01-02 15:04:05"), "total": len(all), "matched": matched}, "", "    ")
 	os.WriteFile(chuxinDir+"/qidian_rank.json", b2, 0644)
+	if syncedIDs == nil {
+		syncedIDs = []int64{}
+	}
+	b3, _ := json.MarshalIndent(map[string]any{"time": time.Now().In(loc).Format("2006-01-02 15:04:05"), "ids": syncedIDs}, "", "    ")
+	os.WriteFile(chuxinDir+"/qidian_synced.json", b3, 0644)
 	clog("qidian sync total=%d matched=%d missing=%d", len(all), matched, len(missing))
 	for i, x := range missing {
 		if i >= 10 {
@@ -358,6 +457,141 @@ func runQidianRank() {
 		}
 		fmt.Printf("  missing #%d %s / %s (%s)\n", x.Rank, x.Title, x.Author, x.List)
 	}
+}
+
+// ---------- 字数回填 ----------
+// runFixWords 以章节目录每章 word 求和为准回填总字数；条目 word 缺失的读正文文件数汉字/字符。
+func runFixWords() {
+	rows, err := db.Query("SELECT n.id,n.title,IFNULL(n.word,0),c.chapter FROM ky_novel n JOIN ky_novel_chapter c ON c.novel_id=n.id")
+	if err != nil {
+		clog("fix-words query err %v", err)
+		os.Exit(1)
+	}
+	type bk struct {
+		id, word int64
+		title    string
+		blob     string
+	}
+	var books []bk
+	for rows.Next() {
+		var b bk
+		if rows.Scan(&b.id, &b.title, &b.word, &b.blob) == nil {
+			books = append(books, b)
+		}
+	}
+	rows.Close()
+	changed, zeroBefore, stillZero := 0, 0, 0
+	for _, b := range books {
+		if b.word == 0 {
+			zeroBefore++
+		}
+		oc := decodeChapterBlob(b.blob)
+		total := 0
+		for _, k := range oc.Keys {
+			v := oc.Map[k]
+			if v.Word > 0 {
+				total += v.Word
+				continue
+			}
+			if v.Auto != 0 || v.Path == "" {
+				continue
+			}
+			fp := filepath.Join(siteDir, "runtime", "txt", strings.ReplaceAll(v.Path, `\`, "/"))
+			raw, err := os.ReadFile(fp)
+			if err != nil {
+				continue
+			}
+			t, _ := decompressText(string(raw))
+			total += runeLen(strings.TrimSpace(stripTagsAll(t)))
+		}
+		if total == 0 {
+			stillZero++
+			continue
+		}
+		if int64(total) != b.word {
+			db.Exec("UPDATE ky_novel SET word=? WHERE id=?", total, b.id)
+			changed++
+		}
+	}
+	fmt.Printf("fix-words total=%d zero_before=%d changed=%d still_zero=%d\n", len(books), zeroBefore, changed, stillZero)
+	clog("fix-words total=%d zero_before=%d changed=%d still_zero=%d", len(books), zeroBefore, changed, stillZero)
+}
+
+// runFixHits 给非起点榜同步的书补正常量级点击/推荐票：
+// 总点击0的按字数折算小量级（几百到几千），>=100万的离谱存量改正常值，
+// 推荐票/日周月点击为0的按总点击比例派生，每书尾数不同。榜单同步书不动。
+func runFixHits() {
+	synced := map[int64]bool{}
+	if raw, err := os.ReadFile(chuxinDir + "/qidian_synced.json"); err == nil {
+		var sf struct {
+			IDs []int64 `json:"ids"`
+		}
+		if json.Unmarshal(raw, &sf) == nil {
+			for _, id := range sf.IDs {
+				synced[id] = true
+			}
+		}
+	}
+	rows, err := db.Query("SELECT id,title,author,IFNULL(word,0),hits,hits_day,hits_week,hits_month,recommend FROM ky_novel WHERE status=1")
+	if err != nil {
+		clog("fix-hits query err %v", err)
+		os.Exit(1)
+	}
+	type bk struct {
+		id                                int64
+		title, author                     string
+		word, hits, day, week, month, rec int
+	}
+	var books []bk
+	for rows.Next() {
+		var b bk
+		if rows.Scan(&b.id, &b.title, &b.author, &b.word, &b.hits, &b.day, &b.week, &b.month, &b.rec) == nil {
+			books = append(books, b)
+		}
+	}
+	rows.Close()
+	changed := 0
+	for _, b := range books {
+		if synced[b.id] {
+			continue
+		}
+		hits, day, week, month, rec := b.hits, b.day, b.week, b.month, b.rec
+		if b.title == "捞尸人" {
+			hits = 78000 + int(hash01("laoshi", b.title, "")*30000)
+			month = int(float64(hits) * (0.06 + 0.08*hash01("month", b.title, "")))
+			week = int(float64(month) * (0.18 + 0.14*hash01("week", b.title, "")))
+			day = int(float64(week) * (0.10 + 0.12*hash01("day", b.title, "")))
+			rec = int(float64(hits) * (0.004 + 0.008*hash01("rec", b.title, "")))
+		} else {
+			if hits == 0 || hits >= 1000000 {
+				hits = 300 + int(float64(b.word)/1000*(0.5+1.5*hash01("base", b.title, b.author))) + int(hash01("base2", b.title, b.author)*500)
+			}
+			if month == 0 {
+				month = int(float64(hits) * (0.03 + 0.05*hash01("month", b.title, b.author)))
+			}
+			if week == 0 {
+				week = int(float64(month) * (0.15 + 0.17*hash01("week", b.title, b.author)))
+			}
+			if day == 0 {
+				day = int(float64(week) * (0.08 + 0.16*hash01("day", b.title, b.author)))
+			}
+			if rec == 0 {
+				rec = int(float64(hits) * (0.004 + 0.008*hash01("rec", b.title, b.author)))
+				if rec == 0 {
+					rec = 1 + int(hash01("recfloor", b.title, b.author)*9)
+				}
+			}
+			if day == 0 {
+				day = 1 + int(hash01("dayfloor", b.title, b.author)*5)
+			}
+		}
+		if hits != b.hits || day != b.day || week != b.week || month != b.month || rec != b.rec {
+			db.Exec("UPDATE ky_novel SET hits=?,hits_day=?,hits_week=?,hits_month=?,recommend=? WHERE id=?", hits, day, week, month, rec, b.id)
+			changed++
+		}
+	}
+	fmt.Printf("fix-hits total=%d synced_skip=%d changed=%d\n", len(books), len(synced), changed)
+	clog("fix-hits total=%d synced_skip=%d changed=%d", len(books), len(synced), changed)
 }
 
 // ---------- 横幅轮换 ----------
@@ -427,7 +661,7 @@ func runBanner(force bool) {
 		score                                                                  float64
 	}
 	rows, err := db.Query(`SELECT id,title,author,category,pic,content,serialize,word,hits_day,hits_week,hits_month,favorites
-		FROM ky_novel WHERE status=1 AND id NOT IN (136,137,143,144,150,151) AND word>=300000`)
+		FROM ky_novel WHERE status=1 AND title<>'捞尸人' AND id NOT IN (136,137,143,144,150,151) AND word>=300000`)
 	if err != nil {
 		clog("banner query err %v", err)
 		os.Exit(1)
@@ -439,21 +673,12 @@ func runBanner(force bool) {
 		if runeLen(strings.TrimSpace(stripTagsAll(c.content))) < 20 {
 			continue
 		}
-		qidian, realMonth, realWeek, realDay := 0, c.hitsMonth, c.hitsWeek, c.hitsDay
-		if c.hitsMonth > 90000 {
-			qidian, realMonth = c.hitsMonth, 0
-		}
-		if c.hitsWeek > 90000 {
-			realWeek = 0
-		}
-		if c.hitsDay > 90000 {
-			realDay = 0
-		}
 		wordCap := c.word
 		if wordCap > 5000000 {
 			wordCap = 5000000
 		}
-		c.score = float64(qidian*10+realMonth*2000+realWeek*1000+realDay*500+c.favorites*3000) + float64(wordCap)/100
+		// 月点击已是正常量级（起点榜同步折算），直接按热度计分
+		c.score = float64(c.hitsMonth*10+c.hitsWeek*20+c.hitsDay*50+c.favorites*3000) + float64(wordCap)/100
 		if c.serialize != 0 {
 			c.score += 20000
 		}
@@ -772,8 +997,183 @@ func runDiskClean() {
 	}
 }
 
+// ---------- 存量占位符清理（&bp 四连 / &nbsp; 字面残留）----------
+// clean-placeholders [--apply]：默认只扫描计数；--apply 先把受影响正文
+// 原文件与简介原值备份到 /opt/chuxin/backup-placeholders-<时间>/ 再批量清除。
+var (
+	reNbspPlaceholder = regexp.MustCompile(`(?i)&(?:amp;)*(?:nbsp;?|ensp;?|emsp;?|thinsp;?|#0*160;|#x0*a0;)`)
+)
+
+func runCleanPlaceholders(apply bool) {
+	txtDir := filepath.Join(siteDir, "runtime", "txt")
+	backupDir := ""
+	if apply {
+		backupDir = filepath.Join(chuxinDir, "backup-placeholders-"+time.Now().In(loc).Format("20060102-150405"))
+		if err := os.MkdirAll(backupDir, 0755); err != nil {
+			clog("clean-placeholders backup mkdir: %v", err)
+			os.Exit(1)
+		}
+	}
+	var mu sync.Mutex
+	scanned, affected, cleaned, skipped := 0, 0, 0, 0
+	bpCount, nbspCount := 0, 0
+	books := map[string]bool{}
+	var samples []string
+	var manifest []string
+	jobs := make(chan string, 256)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for p := range jobs {
+				raw, err := os.ReadFile(p)
+				if err != nil {
+					continue
+				}
+				t, compressed := decompressText(string(raw))
+				bp := countBpPlaceholders(t)
+				nbsp := len(reNbspPlaceholder.FindAllString(t, -1))
+				mu.Lock()
+				scanned++
+				if bp+nbsp > 0 {
+					affected++
+					bpCount += bp
+					nbspCount += nbsp
+					rel, _ := filepath.Rel(txtDir, p)
+					books[filepath.Dir(rel)] = true
+					if len(samples) < 10 {
+						samples = append(samples, rel)
+					}
+					manifest = append(manifest, fmt.Sprintf("%s\t%d\t%d", rel, bp, nbsp))
+				}
+				mu.Unlock()
+				if bp+nbsp == 0 || !apply {
+					continue
+				}
+				c := stripSpacePlaceholders(t)
+				if strings.TrimSpace(c) == "" && strings.TrimSpace(t) != "" {
+					mu.Lock()
+					skipped++
+					mu.Unlock()
+					continue
+				}
+				rel, _ := filepath.Rel(txtDir, p)
+				bak := filepath.Join(backupDir, rel)
+				if err := os.MkdirAll(filepath.Dir(bak), 0755); err != nil {
+					mu.Lock()
+					skipped++
+					mu.Unlock()
+					continue
+				}
+				if err := os.WriteFile(bak, raw, 0644); err != nil {
+					mu.Lock()
+					skipped++
+					mu.Unlock()
+					continue
+				}
+				out := c
+				if compressed {
+					out = compressText(c)
+				}
+				tmp := p + ".tmp-clean"
+				if err := os.WriteFile(tmp, []byte(out), 0644); err != nil {
+					mu.Lock()
+					skipped++
+					mu.Unlock()
+					continue
+				}
+				if err := os.Rename(tmp, p); err != nil {
+					os.Remove(tmp)
+					mu.Lock()
+					skipped++
+					mu.Unlock()
+					continue
+				}
+				mu.Lock()
+				cleaned++
+				mu.Unlock()
+			}
+		}()
+	}
+	filepath.Walk(txtDir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(info.Name(), ".txt") {
+			return nil
+		}
+		jobs <- p
+		return nil
+	})
+	close(jobs)
+	wg.Wait()
+	// 简介（ky_novel.content）同类残留
+	introAffected, introBp, introNbsp, introCleaned := 0, 0, 0, 0
+	rows, err := db.Query("SELECT id,content FROM ky_novel WHERE content LIKE '%&bp%' OR content LIKE '%nbsp%' OR content LIKE '%&#160%' OR content LIKE '%ensp%' OR content LIKE '%emsp%'")
+	if err == nil {
+		type introRow struct {
+			ID      int64  `json:"id"`
+			Content string `json:"content"`
+		}
+		var intros []introRow
+		for rows.Next() {
+			var r introRow
+			if rows.Scan(&r.ID, &r.Content) == nil {
+				bp := countBpPlaceholders(r.Content)
+				nbsp := len(reNbspPlaceholder.FindAllString(r.Content, -1))
+				if bp+nbsp > 0 {
+					introAffected++
+					introBp += bp
+					introNbsp += nbsp
+					intros = append(intros, r)
+				}
+			}
+		}
+		rows.Close()
+		if apply && len(intros) > 0 {
+			if b, err := json.Marshal(intros); err == nil {
+				os.WriteFile(filepath.Join(backupDir, "intro-backup.json"), b, 0644)
+			}
+			for _, r := range intros {
+				if _, err := db.Exec("UPDATE ky_novel SET content=? WHERE id=?", stripSpacePlaceholders(r.Content), r.ID); err == nil {
+					introCleaned++
+				}
+			}
+		}
+	}
+	if apply {
+		sort.Strings(manifest)
+		os.WriteFile(filepath.Join(backupDir, "manifest.tsv"),
+			[]byte("rel_path\tbp\tnbsp\n"+strings.Join(manifest, "\n")+"\n"), 0644)
+	}
+	summary, _ := json.MarshalIndent(map[string]any{
+		"apply": apply, "scanned_files": scanned, "affected_files": affected,
+		"affected_books": len(books), "bp_occurrences": bpCount, "nbsp_occurrences": nbspCount,
+		"cleaned_files": cleaned, "skipped_files": skipped,
+		"intro_affected": introAffected, "intro_bp": introBp, "intro_nbsp": introNbsp,
+		"intro_cleaned": introCleaned, "backup_dir": backupDir, "samples": samples,
+	}, "", "    ")
+	fmt.Println(string(summary))
+}
+
 // ---------- 子命令分发（与原 PHP 脚本参数一致）----------
 func runCollectCommand(args []string) {
+	if args[0] == "make-cover" { // make-cover <path> <title> <author> [catID]，不连库
+		if len(args) < 4 {
+			fmt.Fprintln(os.Stderr, "usage: chuxin-go make-cover <path> <title> <author> [catID]")
+			os.Exit(2)
+		}
+		catID := 18
+		if len(args) > 4 {
+			if n, err := strconvAtoi(args[4]); err == nil {
+				catID = n
+			}
+		}
+		if !makeCover(args[1], args[2], args[3], catID) {
+			fmt.Fprintln(os.Stderr, "make-cover failed")
+			os.Exit(1)
+		}
+		fmt.Println("cover ok:", args[1])
+		return
+	}
 	dsn := os.Getenv("DB_DSN")
 	if dsn == "" {
 		dsn = dsnFromConfig()
@@ -813,10 +1213,32 @@ func runCollectCommand(args []string) {
 		collectSudugu(mode, arg(2, 30))
 	case "sudugu-backfill": // 原 sudugu_backfill.php [limitBooks]
 		suduguBackfill(arg(1, 50))
+	case "sudugu-repair": // 存量补全 [bookID|all] [--dry-run]
+		repairArg, dryRun := "all", false
+		for _, a := range args[1:] {
+			if a == "--dry-run" {
+				dryRun = true
+			} else {
+				repairArg = a
+			}
+		}
+		suduguRepair(repairArg, dryRun)
 	case "validate":
 		runValidate()
+	case "clean-placeholders": // 存量 &bp/&nbsp; 残留：默认扫描计数，--apply 备份后清理
+		apply := false
+		for _, a := range args[1:] {
+			if a == "--apply" {
+				apply = true
+			}
+		}
+		runCleanPlaceholders(apply)
 	case "qidian-rank":
 		runQidianRank()
+	case "fix-words": // 按章节目录 word 求和回填 ky_novel.word（条目 word 为0时读正文数）
+		runFixWords()
+	case "fix-hits": // 非榜单书点击/推荐票正常化（0或离谱大数改小量级带尾数）
+		runFixHits()
 	case "banner":
 		force := false
 		for _, a := range args[1:] {
@@ -827,6 +1249,78 @@ func runCollectCommand(args []string) {
 		runBanner(force)
 	case "disk-clean":
 		runDiskClean()
+	case "regen-covers": // 重做生成封面（pic 为 /uploads/novel/<id>.jpg 且文件为今日恢复批次）
+		rows, err := db.Query("SELECT id,title,author,category,pic FROM ky_novel WHERE pic LIKE '/uploads/novel/%.jpg' AND pic NOT LIKE '/uploads/novel/%/%'")
+		if err != nil {
+			clog("regen-covers query: %v", err)
+			os.Exit(1)
+		}
+		type bk struct {
+			id, cat           int
+			title, author, pic string
+		}
+		var books []bk
+		for rows.Next() {
+			var b bk
+			if rows.Scan(&b.id, &b.title, &b.author, &b.cat, &b.pic) == nil {
+				books = append(books, b)
+			}
+		}
+		rows.Close()
+		cutoff := time.Date(2026, 12, 21, 10, 30, 0, 0, loc)
+		done, skip := 0, 0
+		for _, b := range books {
+			path := filepath.Join(siteDir, b.pic)
+			st, err := os.Stat(path)
+			if err != nil || st.ModTime().Before(cutoff) {
+				skip++
+				continue
+			}
+			if makeCover(path, b.title, b.author, b.cat) {
+				done++
+			} else {
+				skip++
+			}
+		}
+		fmt.Printf("regen-covers done=%d skip=%d total=%d\n", done, skip, len(books))
+	case "recommend-top": // 全网/起点排行榜靠前且站内有的书加首页推荐位（position 位 4，后台原有推荐位）；本轮同步名单在 qidian_synced.json
+		n := arg(1, 8)
+		where := "hits_month>90000" // 旧版存量标记兜底
+		if raw, err := os.ReadFile(chuxinDir + "/qidian_synced.json"); err == nil {
+			var synced struct {
+				IDs []int64 `json:"ids"`
+			}
+			if json.Unmarshal(raw, &synced) == nil && len(synced.IDs) > 0 {
+				parts := make([]string, len(synced.IDs))
+				for i, sid := range synced.IDs {
+					parts[i] = strconv.FormatInt(sid, 10)
+				}
+				where = "id IN (" + strings.Join(parts, ",") + ")"
+			}
+		}
+		rows, err := db.Query("SELECT id,title,author,hits FROM ky_novel WHERE status=1 AND "+where+" AND title<>'捞尸人' AND id NOT IN (136,137,143,144,150,151) ORDER BY hits DESC, recommend DESC, id ASC LIMIT ?", n)
+		if err != nil {
+			clog("recommend-top query: %v", err)
+			os.Exit(1)
+		}
+		type bk struct {
+			id, hits      int
+			title, author string
+		}
+		var books []bk
+		for rows.Next() {
+			var b bk
+			if rows.Scan(&b.id, &b.title, &b.author, &b.hits) == nil {
+				books = append(books, b)
+			}
+		}
+		rows.Close()
+		db.Exec("UPDATE ky_novel SET position=position & ~4 WHERE position & 4")
+		for _, b := range books {
+			db.Exec("UPDATE ky_novel SET position=position | 4 WHERE id=?", b.id)
+			fmt.Printf("recommend id=%d %s / %s hits=%d\n", b.id, b.title, b.author, b.hits)
+		}
+		fmt.Printf("recommend-top done=%d\n", len(books))
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %s\nusage: chuxin-go [collect-txt808|collect-empire|collect-sudugu|sudugu-backfill|validate|qidian-rank|banner|disk-clean] ...\n", args[0])
 		os.Exit(2)

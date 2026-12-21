@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>{{.meta_title}}-初心小说</title>
+  <meta name="renderer" content="webkit">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+  <link rel="stylesheet" href="/public/admin/css/admin.css"></head>
+<body>
+  <div class="layui-card layui-card-open">
+    <div class="layui-card-body">
+      <form class="layui-form" action="{{.current_url}}">
+        <div class="layui-form-item">
+            {{range $key, $pos := .Think.config.web.document_position}}
+              <input type="checkbox" value="{{$key}}" lay-filter="position" name="position[]" {{if checkpos $.info.position $key}}checked="checked"{{end}} title="{{$pos}}">
+            {{end}}
+        </div>
+        <input name="id" type="hidden" value="{{def .info.id ""}}" />
+      </form>
+    </div>
+  </div>
+  <script type="text/javascript" src="/public/static/jquery/jquery.min.js"></script>
+  <script type="text/javascript" src="/public/admin/lib/layui/layui.js"></script>
+  <script type="text/javascript" src="/public/admin/js/admin.js"></script>
+</body>
+</html>

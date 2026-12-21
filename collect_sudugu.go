@@ -59,6 +59,7 @@ func sdgFetch(rawurl, referer string, timeoutSec, minLen int) ([]byte, bool) {
 var sdgAdRe = regexp.MustCompile(`(?i)(速读谷|sudugu|八零电子书|80电子书|txt808|8xiaoshuo|奇书网|3qishu|feishuwx|suyingwang|笔趣阁|小说阅读网|免费提供|请大家收藏|更新速度全网最快|本书来自|本书由|首发于|请勿转载|转载请注明|章节错误|点此举报|加入书签|方便阅读|声明[:：]本书|仅供预览|仅供个人|版权归原作者|用户上传之内容|来源[:：]|https?://|www\.[a-z0-9\-]+\.[a-z]{2,}|wap\.[a-z0-9\-]+\.[a-z]{2,}|txt80\.com|txt80\.cc|txt80\.la|txt02\.com|txt53\.com|txt8080\.com|quanben\.io|biquge\.biz|101kan\.com|101kks\.com|xxsy\.net|qtshuxs@163\.com|6899\.cc|kanshu58\.com|shuhaige\.net|shukeba\.com|feisuxs\.com|qb5\.com|wosouxs\.com|sudugu\.org|shudugu\.org|gougoukshu\.com|miguxs\.com|jingpinxswz\.com|maoyanxs\.com|jxs\.biz|xt\.xyz|zww\.xyz|doudou\.co|ksk\.us|read_content_up|用户上传之内容结束|公众号|防盗|请收藏本站|最新章节请|手机阅读|谷内无错|无错字精校)`)
 
 func sdgClean(t string) string {
+	t = stripSpacePlaceholders(t)
 	var keep []string
 	for _, ln := range strings.FieldsFunc(t, func(r rune) bool { return r == '\n' || r == '\r' }) {
 		ln = strings.TrimSpace(ln)
@@ -733,6 +734,7 @@ func cleanAdText(text string) string {
 	if text == "" {
 		return text
 	}
+	text = stripSpacePlaceholders(text)
 	lines := regexp.MustCompile(`(?i)(<br\s*/?>|</p>|\n)`).Split(text, -1)
 	var out []string
 	adRe := regexp.MustCompile(`(?i)(https?://|www\.[a-z0-9\-]+\.[a-z]{2,}|wap\.[a-z0-9\-]+\.[a-z]{2,}|txt80\.com|txt80\.cc|txt80\.la|txt02\.com|txt53\.com|txt8080\.com|quanben\.io|biquge\.biz|101kan\.com|101kks\.com|xxsy\.net|qtshuxs@163\.com|6899\.cc|kanshu58\.com|shuhaige\.net|shukeba\.com|feisuxs\.com|qb5\.com|wosouxs\.com|sudugu\.org|shudugu\.org|gougoukshu\.com|miguxs\.com|jingpinxswz\.com|maoyanxs\.com|jxs\.biz|xt\.xyz|zww\.xyz|doudou\.co|ksk\.us|read_content_up|用户上传之内容结束|来源[:：]|小说网|公众号|微信号|防盗|仅供个人阅读|本书收录|请收藏本站|速读谷|肉肉屋|80电子书|最新章节请)`)
@@ -1158,6 +1160,11 @@ loop:
 					os.RemoveAll(snap.bakDir)
 					updatedN++
 					clog("UPDATED %s chapters %d->%d serialize=%d TXT整本导入逐章校验通过 %s", gb.Title, uu.Count, len(gb.Chapters), gb.Serialize, msg)
+					if len(gb.Chapters) >= 850 {
+						if okR, msgR := sdgRepairBook(existID, false); !okR {
+							clog("REPAIR FAIL %s %s", gb.Title, msgR)
+						}
+					}
 				}
 			} else {
 				if novelExists("", gb.Title, gb.Author) {
@@ -1184,6 +1191,11 @@ loop:
 				}
 				newN++
 				clog("NEW %s / %s chapters=%d serialize=%d TXT整本导入逐章校验通过 %s", gb.Title, gb.Author, len(gb.Chapters), gb.Serialize, msg)
+				if len(gb.Chapters) >= 850 {
+					if okR, msgR := sdgRepairBook(nid, false); !okR {
+						clog("REPAIR FAIL %s %s", gb.Title, msgR)
+					}
+				}
 				if newN >= limitNew {
 					break loop
 				}
@@ -1256,4 +1268,257 @@ func suduguBackfill(limit int) {
 		time.Sleep(8 * time.Second)
 	}
 	clog("BACKFILL DONE ok=%d fail=%d remain=%d", done, fail, len(todo)-done)
+}
+
+// ---------- 存量补全（目录页截断修复） ----------
+// 速读谷目录页只列约1000条链接，长书入库时目录被截断、TXT多出的章节被丢弃，
+// 且完结采集跳过已有书，导致标完结但缺尾段。本命令下载整本TXT，
+// 按标题顺序对齐已有目录，把缺失章节插入正确位置（已有章节id/路径不动）。
+func sdgRepairBook(novelID int64, dryRun bool) (bool, string) {
+	var title, reurl string
+	var serialize int
+	err := db.QueryRow("SELECT title,reurl,serialize FROM ky_novel WHERE id=?", novelID).Scan(&title, &reurl, &serialize)
+	if err != nil {
+		return false, "书不存在"
+	}
+	m := regexp.MustCompile(`sudugu520\.com/(\d+)`).FindStringSubmatch(reurl)
+	if m == nil {
+		return false, "非速读谷来源 " + reurl
+	}
+	sdgID := m[1]
+	var rowID int64
+	var blob string
+	if err := db.QueryRow("SELECT id,chapter FROM ky_novel_chapter WHERE novel_id=?", novelID).Scan(&rowID, &blob); err != nil {
+		return false, "无目录"
+	}
+	oc := decodeChapterBlob(blob)
+	if len(oc.Keys) == 0 {
+		return false, "目录空/损坏"
+	}
+	segs := 0
+	if txtPage, ok := sdgFetch("https://www.sudugu520.com/"+sdgID+"/txt.html", "https://www.sudugu520.com/"+sdgID+"/", 60, 500); ok {
+		for _, pm := range regexp.MustCompile(`/txt/\?id=`+sdgID+`&p=(\d+)`).FindAllStringSubmatch(string(txtPage), -1) {
+			if atoi(pm[1]) > segs {
+				segs = atoi(pm[1])
+			}
+		}
+	}
+	if segs == 0 {
+		return false, "TXT段数获取失败"
+	}
+	var txtChapters []bookChapter
+	for p := 1; p <= segs; p++ {
+		raw, ok := sdgFetch(fmt.Sprintf("https://www.sudugu520.com/txt/?id=%s&p=%d", sdgID, p),
+			"https://www.sudugu520.com/"+sdgID+"/txt.html", 180, 5000)
+		if !ok {
+			return false, fmt.Sprintf("TXT第%d段下载失败", p)
+		}
+		txtChapters = append(txtChapters, sdgParseTxt(raw)...)
+	}
+	if len(txtChapters) < 10 {
+		return false, fmt.Sprintf("TXT切章过少 %d", len(txtChapters))
+	}
+	// 尾段追加：目录截断缺的是尾段。定位已有最后几章在TXT中的位置，
+	// 其后的正式章全部追加；中间编号重复/标题不一致是源站既有问题，不在此动。
+	bodyKey := func(body string) string {
+		r := []rune(sdgNorm(sdgClean(body)))
+		if len(r) > 400 {
+			r = r[200:400]
+		} else if len(r) > 80 {
+			r = r[:80]
+		}
+		return string(r)
+	}
+	// 已有末章（及往前几章）的标题/正文指纹
+	type fpT struct{ norm, strip, body string }
+	var fps []fpT
+	for i := len(oc.Keys) - 1; i >= 0 && len(fps) < 5; i-- {
+		v := oc.Map[oc.Keys[i]]
+		fp := fpT{norm: sdgNorm(v.Title), strip: sdgNormStripped(v.Title)}
+		path := filepath.Join(siteDir, "runtime", "txt", strings.ReplaceAll(v.Path, `\`, "/"))
+		if raw, err := os.ReadFile(path); err == nil {
+			if dec, ok := decompressText(string(raw)); ok {
+				fp.body = bodyKey(dec)
+			}
+		}
+		fps = append(fps, fp)
+	}
+	// 在TXT中从后往前找末章位置（优先正文指纹，其次标题）
+	tailIdx := -1
+	for i := len(txtChapters) - 1; i >= 0 && tailIdx < 0; i-- {
+		c := txtChapters[i]
+		if runeLen(strings.TrimSpace(c.Body)) < 30 {
+			continue
+		}
+		bk := bodyKey(c.Body)
+		for _, fp := range fps {
+			if fp.body != "" && bk == fp.body {
+				tailIdx = i
+			}
+		}
+	}
+	if tailIdx < 0 {
+		for i := len(txtChapters) - 1; i >= 0 && tailIdx < 0; i-- {
+			c := txtChapters[i]
+			for _, fp := range fps {
+				if sdgNorm(c.Title) == fp.norm || (fp.strip != "" && sdgNormStripped(c.Title) == fp.strip) {
+					tailIdx = i
+				}
+			}
+		}
+	}
+	if tailIdx < 0 {
+		return false, fmt.Sprintf("TXT中找不到已有末章 %s，不动", oc.Map[oc.Keys[len(oc.Keys)-1]].Title)
+	}
+	type insertT struct {
+		anchor int
+		ch     bookChapter
+	}
+	var inserts []insertT
+	for _, c := range txtChapters[tailIdx+1:] {
+		if runeLen(strings.TrimSpace(c.Body)) < 30 {
+			continue
+		}
+		// 只收正式章标题；带求票/感谢后缀的正式章也收，
+		// 无编号通知（完本感言/请假等）与正文碎片不收
+		if sdgChapRe.MatchString(c.Title) && !(sdgIsNotice(c.Title) &&
+			!regexp.MustCompile(`^第[0-9０-９一二三四五六七八九十百千零两]+[章节回集篇]`).MatchString(c.Title) &&
+			!regexp.MustCompile(`^(序章|楔子|引子|尾声|后记|番外)`).MatchString(c.Title)) {
+			inserts = append(inserts, insertT{len(oc.Keys), c})
+		}
+	}
+	if len(inserts) == 0 {
+		return true, fmt.Sprintf("无需补 exist=%d txt=%d tailIdx=%d segs=%d", len(oc.Keys), len(txtChapters), tailIdx, segs)
+	}
+	first, last := inserts[0].ch.Title, inserts[len(inserts)-1].ch.Title
+	if dryRun {
+		for _, ins := range inserts {
+			clog(" DRYINSERT title=%s word=%d", ins.ch.Title, runeLen(ins.ch.Body))
+		}
+		return true, fmt.Sprintf("DRYRUN exist=%d txt=%d tailIdx=%d inserts=%d first=%s last=%s segs=%d",
+			len(oc.Keys), len(txtChapters), tailIdx, len(inserts), first, last, segs)
+	}
+	_, preErrs, preSt := sdgVerifyBook(novelID)
+	snap := sdgTakeSnapshot(novelID)
+	now := time.Now().Unix()
+	byAnchor := map[int][]bookChapter{}
+	for _, ins := range inserts {
+		byAnchor[ins.anchor] = append(byAnchor[ins.anchor], ins.ch)
+	}
+	newOC := &orderedChapters{Map: map[string]*chapEntry{}}
+	for k, v := range oc.Map {
+		newOC.Map[k] = v
+	}
+	addInserts := func(anchor int) {
+		for _, c := range byAnchor[anchor] {
+			key := newChapKey(c.Title, newOC.Map)
+			path := fmt.Sprintf("%d/%s.txt", novelID, key)
+			dst := filepath.Join(siteDir, "runtime", "txt", path)
+			os.MkdirAll(filepath.Dir(dst), 0755)
+			os.WriteFile(dst, []byte(compressText(c.Body)), 0644)
+			newOC.Keys = append(newOC.Keys, key)
+			newOC.Map[key] = &chapEntry{Title: c.Title, UpdateTime: now, Issued: 1,
+				Word: runeLen(c.Body), Auto: 0, Path: path}
+		}
+	}
+	for i, k := range oc.Keys {
+		addInserts(i)
+		newOC.Keys = append(newOC.Keys, k)
+	}
+	addInserts(len(oc.Keys))
+	words := 0
+	for _, k := range newOC.Keys {
+		words += newOC.Map[k].Word
+	}
+	if _, err := db.Exec("UPDATE ky_novel_chapter SET chapter=?,updated=? WHERE id=?",
+		encodeChapterBlob(newOC), updatedJSON(newOC, now), rowID); err != nil {
+		sdgRestore(novelID, snap)
+		return false, "目录更新失败已回滚: " + err.Error()
+	}
+	db.Exec("UPDATE ky_novel SET word=?,update_time=? WHERE id=?", words, now, novelID)
+	ok, errs, st := sdgVerifyBook(novelID)
+	if !ok {
+		// 既有问题（简介/残章等补前就有）不阻断补章；只拦补章新引入的问题
+		newBad := st.Auto > preSt.Auto || st.Missing > preSt.Missing || st.Empty > preSt.Empty ||
+			st.Short > preSt.Short || st.NonUTF8 > preSt.NonUTF8 || st.BadPath > preSt.BadPath
+		introNew := false
+		for _, e := range errs {
+			if strings.Contains(e, "简介") {
+				found := false
+				for _, pe := range preErrs {
+					if strings.Contains(pe, "简介") {
+						found = true
+					}
+				}
+				if !found {
+					introNew = true
+				}
+			}
+		}
+		if newBad || introNew {
+			sdgRestore(novelID, snap)
+			return false, "补后校验不过已回滚: " + strings.Join(errs, "; ")
+		}
+		clog("REPAIR 既有校验问题保留 %s id=%d %s", title, novelID, strings.Join(errs, "; "))
+	}
+	os.RemoveAll(snap.bakDir)
+	clog("REPAIR OK %s id=%d exist=%d->%d inserts=%d first=%s last=%s", title, novelID, len(oc.Keys), len(newOC.Keys), len(inserts), first, last)
+	return true, fmt.Sprintf("补%d章 %d->%d first=%s last=%s", len(inserts), len(oc.Keys), len(newOC.Keys), first, last)
+}
+
+// sudugu-repair [bookID|all] [--dry-run]：all=全部速读谷书（章数>=850优先排查截断）
+func suduguRepair(arg string, dryRun bool) {
+	if arg != "" && arg != "all" && arg != "all0" {
+		id := int64(atoi(arg))
+		ok, msg := sdgRepairBook(id, dryRun)
+		clog("REPAIR id=%d ok=%v %s", id, ok, msg)
+		return
+	}
+	ser := 1
+	if arg == "all0" {
+		ser = 0
+	}
+	rows, err := db.Query("SELECT n.id,n.title,n.serialize,c.updated FROM ky_novel n JOIN ky_novel_chapter c ON c.novel_id=n.id WHERE n.reurl LIKE '%sudugu520%' AND n.serialize=? ORDER BY n.id", ser)
+	if err != nil {
+		clog("repair query err %v", err)
+		return
+	}
+	type todoT struct {
+		id    int64
+		title string
+		ser   int
+		count int
+	}
+	var todo []todoT
+	for rows.Next() {
+		var t todoT
+		var upd string
+		rows.Scan(&t.id, &t.title, &t.ser, &upd)
+		var uu struct {
+			Count int `json:"count"`
+		}
+		json.Unmarshal([]byte(upd), &uu)
+		t.count = uu.Count
+		if t.count >= 850 {
+			todo = append(todo, t)
+		}
+	}
+	rows.Close()
+	clog("repair todo books=%d dry=%v", len(todo), dryRun)
+	done, repaired, fail := 0, 0, 0
+	for _, t := range todo {
+		ok, msg := sdgRepairBook(t.id, dryRun)
+		if !ok {
+			fail++
+			clog("REPAIR FAIL id=%d %s ser=%d count=%d %s", t.id, t.title, t.ser, t.count, msg)
+		} else if strings.Contains(msg, "无需补") {
+			done++
+			clog("REPAIR NONE id=%d %s ser=%d count=%d %s", t.id, t.title, t.ser, t.count, msg)
+		} else {
+			repaired++
+			clog("REPAIR %s id=%d %s ser=%d count=%d %s", map[bool]string{true: "DRY", false: "DONE"}[dryRun], t.id, t.title, t.ser, t.count, msg)
+		}
+		time.Sleep(6 * time.Second)
+	}
+	clog("REPAIR ALL DONE none=%d repaired=%d fail=%d total=%d", done, repaired, fail, len(todo))
 }

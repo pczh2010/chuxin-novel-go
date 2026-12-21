@@ -750,6 +750,5 @@ func initTemplates() {
 		t := template.Must(template.New(name).Funcs(funcs).Parse(shared + body))
 		tmpls[name] = t
 	}
-	initAdminTemplates(funcs)
 	initFeatureTemplates(funcs)
 }

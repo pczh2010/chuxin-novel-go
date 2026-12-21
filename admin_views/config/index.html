@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <title>{{.meta_title}}-初心小说</title>
+        <meta name="renderer" content="webkit">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=0">
+        <link rel="stylesheet" href="/public/admin/css/font.css">
+        <link rel="stylesheet" href="/public/admin/css/admin.css">
+        <script type="text/javascript" src="/public/admin/lib/layui/layui.js"></script>
+    </head>
+    <body>
+    <div class="layui-fluid">
+        <div class="layui-row layui-col-space15">
+            <div class="layui-col-md12">
+	            <div class="layui-card">
+	                <div class="layui-tab layui-tab-brief">
+	               		{{if array_key_exists .id .Think.config.web.config_group_list}}
+						<ul class="layui-tab-title">
+							{{range $key, $group := .Think.config.web.config_group_list}}
+						    	<li {{if eq $.id $key}}class="layui-this"{{end}}><a href="/admin/config/index.html?id={{$key}}">{{$group}}配置</a></li>
+						    {{end}}
+						</ul>
+						{{end}}
+						<div class="layui-tab-content">
+						    <div class="layui-card-body">
+					            <form action="{{url "config/save"}}" class="layui-form" method="post">
+					            	{{range $key, $config := .list}}
+								        <div class="layui-form-item">
+								            <label class="layui-form-label">{{$config.title}}</label>
+											
+												{{if eq $config.type 0}}
+									                <div class="layui-input-inline">
+									                	<input type="text" name="config[{{$config.name}}]" value="{{$config.value}}" class="layui-input">
+									                </div>
+									                {{if $config.remark}}
+									                	<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+									                {{end}}
+									            
+									            {{else if eq $config.type 1}}
+									              	<div class="layui-input-block">
+									              		<input type="text" name="config[{{$config.name}}]" value="{{$config.value}}" class="layui-input">
+									              		{{if $config.remark}}
+									              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+									              		{{end}}
+									              	</div>
+												
+												{{else if eq $config.type 2}}
+													<div class="layui-input-block">
+									              		<textarea name="config[{{$config.name}}]" class="layui-textarea" placeholder="{{$config.remark}}">{{$config.value}}</textarea>
+									              		{{if $config.remark}}
+									              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+									              		{{end}}
+									              	</div>
+												
+												{{else if eq $config.type 3}}
+													<div class="layui-input-block">
+									              		<textarea name="config[{{$config.name}}]" class="layui-textarea" placeholder="{{$config.remark}}">{{$config.value}}</textarea>
+									              		{{if $config.remark}}
+									              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+									              		{{end}}
+									              	</div>
+												
+												{{else if eq $config.type 4}}
+													<div class="layui-input-block">
+														{{range $key, $vo := parse_config_attr $config.extra}}
+	      													<input type="radio" name="config[{{$config.name}}]" value="{{$key}}" title="{{$vo}}" {{if eq $config.value $key}}checked{{end}}>
+      													{{end}}
+													</div>
+													{{if $config.remark}}
+								              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+								              		{{end}}
+												
+												{{else if eq $config.type 5}}
+													<div class="layui-input-block">
+						                                {{range $key, $vo := parse_config_attr $config.extra}}
+						                                    <input name="config[{{$config.name}}][]" type="checkbox" lay-skin="primary" value="{{$key}}" title="{{$vo}}" {{if inlist $key $config.value}}checked="checked"{{end}}>
+						                                {{end}}
+					                            	</div>
+					                            	{{if $config.remark}}
+								              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+								              		{{end}}
+					                            
+												{{else if eq $config.type 6}}
+													<div class="layui-input-inline">
+														<select name="config[{{$config.name}}]">
+															{{range $key, $vo := parse_config_attr $config.extra}}
+																<option value="{{$key}}" {{if eq $config.value $key}}selected{{end}}>{{$vo}}</option>
+															{{end}}
+														</select>
+													</div>
+													{{if $config.remark}}
+								              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+								              		{{end}}
+												
+												{{else if eq $config.type 7}}
+													<div class="layui-input-block">
+														<div class="input-group">
+															<input type="text" size="60" name="config[{{$config.name}}]" value="{{$config.value}}" class="layui-input">
+															<button class="layui-btn" id="{{$config.name}}_upload" type="button">上传图片</button>
+														</div>
+													</div>
+													{{if $config.remark}}
+								              			<div class="layui-form-mid layui-word-aux">{{$config.remark}}</div>
+								              		{{end}}
+								              		<script>
+														layui.use(['layer','upload','jquery'], function(){
+														  var layer = layui.layer;
+														  var upload = layui.upload;
+														  var uploadInst = upload.render({
+														    elem: '#{{$config.name}}_upload' //绑定元素
+														    ,url: '{{url "upload/pic"}}' //上传接口
+														    ,data: {path:'config'}
+														    ,done: function(data){
+														      if(data.code){
+														      	layer.msg(data.msg, {icon: 1,shade: 0.3,time: 2000},function(layero, index){
+											        					$('[name="config[{{$config.name}}]"]').val(data.data.path);
+											    					});			      	
+														      }else{
+														      	layer.msg(data.msg, {icon: 0,shade: 0.3});
+														      }
+														    }
+														    ,error: function(){
+														      //请求异常回调
+														    }
+														  });
+														});
+													</script>
+												
+											{{end}}
+								        </div>
+						            {{end}}
+						            <div class="layui-form-item">
+						                <div class="layui-input-block">
+						                  	<button class="layui-btn" lay-submit lay-filter="ajax" lay-current="1">确认保存</button>
+						                </div>
+					              	</div>
+					            </form>
+					       	</div>
+						</div>
+					</div>
+				</div>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript" src="/public/static/jquery/jquery.min.js"></script>
+    <script type="text/javascript" src="/public/admin/js/admin.js"></script>
+    </body>
+</html>

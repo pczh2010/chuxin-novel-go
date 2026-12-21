@@ -124,12 +124,63 @@ var (
 
 func stripTagsAll(s string) string { return reTag.ReplaceAllString(s, "") }
 
+// 源站段首缩进占位符残留：&nbsp; 字面（含 &amp;nbsp; 双重转义、缺分号）、
+// &#160;/&#xa0;、&ensp;/&emsp;/&thinsp;，以及截图样本的 &bp 四连
+// （&bp&bp&bp&bp，疑似 &nbsp; 被源站/旧采集器截断后存入正文）。
+// 只删这类占位符本身，段首正常缩进由阅读页段落样式承担，不动正文。
+// &bp 后跟 = 或字母数字时视为 URL 参数/正常文本，不删，防误删。
+var reSpacePlaceholder = regexp.MustCompile(`(?i)(?:&(?:amp;)*(?:nbsp;?|ensp;?|emsp;?|thinsp;?|#0*160;|#x0*a0;))+`)
+
+func countBpPlaceholders(s string) int {
+	n := 0
+	for i := 0; i+3 <= len(s); i++ {
+		if s[i] == '&' && (s[i+1] == 'b' || s[i+1] == 'B') && (s[i+2] == 'p' || s[i+2] == 'P') {
+			if i+3 < len(s) {
+				c := s[i+3]
+				if c == '=' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+					continue
+				}
+			}
+			n++
+			i += 2
+		}
+	}
+	return n
+}
+
+func stripSpacePlaceholders(s string) string {
+	if !strings.Contains(s, "&") {
+		return s
+	}
+	s = reSpacePlaceholder.ReplaceAllString(s, "")
+	// &bp：后跟 =/字母数字/_ 视为 URL 参数不删（Go RE2 无预查，手动扫描）
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if i+3 <= len(s) && s[i] == '&' && (s[i+1] == 'b' || s[i+1] == 'B') && (s[i+2] == 'p' || s[i+2] == 'P') {
+			if i+3 < len(s) {
+				c := s[i+3]
+				if c == '=' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+					b.WriteString(s[i : i+3])
+					i += 3
+					continue
+				}
+			}
+			i += 3
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
 // cleanText 对齐各 PHP clean_text：去 script/style/标签/ad()，逐行删广告行与通知行
 func cleanText(t, adwords string) string {
 	t = reScript.ReplaceAllString(t, "")
 	t = reStyle.ReplaceAllString(t, "")
 	t = reBr.ReplaceAllString(t, "\n")
 	t = html.UnescapeString(stripTagsAll(t))
+	t = stripSpacePlaceholders(t)
 	t = reAdFunc.ReplaceAllString(t, "")
 	ad := adwords
 	if ad != "" {
@@ -367,6 +418,10 @@ func splitChapters(txt, adwords string) []bookChapter {
 
 // insertBook 对齐 PHP 入库：ky_novel + 正文文件 + ky_novel_chapter，事务
 func insertBook(catID int, title, author, pic, intro, reurl string, serialize int, chapters []bookChapter) (int64, error) {
+	intro = stripSpacePlaceholders(intro)
+	for i := range chapters {
+		chapters[i].Body = stripSpacePlaceholders(chapters[i].Body)
+	}
 	words := 0
 	for _, c := range chapters {
 		words += runeLen(c.Body)
@@ -492,11 +547,7 @@ func loadFont(path string) *opentype.Font {
 	fontCache[path] = f
 	return f
 }
-func fontFace(size float64, sans bool) font.Face {
-	paths := []string{"/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"}
-	if sans {
-		paths = []string{paths[1], paths[0]}
-	}
+func fontFaceFrom(paths []string, size float64) font.Face {
 	for _, p := range paths {
 		if f := loadFont(p); f != nil {
 			face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingFull})
@@ -506,6 +557,35 @@ func fontFace(size float64, sans bool) font.Face {
 		}
 	}
 	return nil
+}
+func fontFace(size float64, sans bool) font.Face {
+	paths := []string{"/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"}
+	if sans {
+		paths = []string{paths[1], paths[0]}
+	}
+	return fontFaceFrom(paths, size)
+}
+
+// coverTitleFace 生成封面书名字体轮换：马善政体（Google Fonts
+// googlefonts/mashanzheng，OFL）与思源宋体粗体按书名种子轮换，
+// 与 EPUB 封面同一备选口径；字体文件缺失时自动回退思源。
+func coverTitleFace(size float64, seed int64) font.Face {
+	maShan := []string{"/opt/chuxin-go/fonts/MaShanZheng-Regular.ttf", "/opt/epubtool/fonts/MaShanZheng-Regular.ttf"}
+	if d := os.Getenv("CHUXIN_FONT_DIR"); d != "" {
+		maShan = append([]string{filepath.Join(d, "MaShanZheng-Regular.ttf")}, maShan...)
+	}
+	pool := [][]string{
+		maShan,
+		{"/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc"},
+	}
+	idx := int(seed % int64(len(pool)))
+	if idx < 0 {
+		idx = -idx
+	}
+	if face := fontFaceFrom(pool[idx], size); face != nil {
+		return face
+	}
+	return fontFace(size, false)
 }
 func textWidth(face font.Face, s string) int {
 	if face == nil {
@@ -635,27 +715,58 @@ func makeCover(path, title, author string, catID int) bool {
 	if catNameMap[catID] == "" {
 		label = "— 小说 —"
 	}
-	drawTextCenter(img, fontFace(24, false), W, 84, gold, label)
-	per, size := 6, 60.0
-	if runeLen(title) > 12 {
-		per, size = 5, 52
-	}
+	drawTextCenter(img, fontFace(32, false), W, 88, gold, label)
+	// 书名大字：按长度均衡分行，字号放大到占封面宽度大半（列表缩略图可读）
 	runes := []rune(title)
-	y := 250
-	for i := 0; i < len(runes); i += per {
-		end := i + per
-		if end > len(runes) {
-			end = len(runes)
-		}
-		line := string(runes[i:end])
-		face := fontFace(size, false)
-		x := (W - textWidth(face, line)) / 2
-		drawText(img, face, x+2, y+2, color.RGBA{0, 0, 0, 195}, line)
-		drawText(img, face, x, y, white, line)
-		y += int(size) + 26
+	n := len(runes)
+	lines := 1
+	switch {
+	case n > 20:
+		lines = 5
+	case n > 15:
+		lines = 4
+	case n > 8:
+		lines = 3
+	case n > 4:
+		lines = 2
 	}
-	drawTextCenter(img, fontFace(30, false), W, 700, gold, author+" 著")
-	drawTextCenter(img, fontFace(22, false), W, 762, color.RGBA{255, 255, 255, 215}, "初心小说")
+	var titleLines []string
+	per := (n + lines - 1) / lines
+	for i := 0; i < n; i += per {
+		end := i + per
+		if end > n {
+			end = n
+		}
+		titleLines = append(titleLines, string(runes[i:end]))
+	}
+	size := 150.0
+	for size > 40 {
+		face := coverTitleFace(size, seed)
+		maxW := 0
+		for _, line := range titleLines {
+			if w := textWidth(face, line); w > maxW {
+				maxW = w
+			}
+		}
+		if maxW <= 540 && float64(len(titleLines))*(size*1.18) <= 440 {
+			break
+		}
+		size -= 4
+	}
+	lineH := int(size * 1.18)
+	y := 150 + (440-len(titleLines)*lineH)/2 + int(size)
+	for _, line := range titleLines {
+		face := coverTitleFace(size, seed)
+		x := (W - textWidth(face, line)) / 2
+		// 描边+多向偏移加粗，缩略图下也醒目
+		for _, o := range [][2]int{{3, 3}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-2, -2}, {2, -2}, {-2, 2}} {
+			drawText(img, face, x+o[0], y+o[1], color.RGBA{0, 0, 0, 210}, line)
+		}
+		drawText(img, face, x, y, white, line)
+		y += lineH
+	}
+	drawTextCenter(img, fontFace(42, false), W, 712, gold, author+" 著")
+	drawTextCenter(img, fontFace(28, false), W, 768, color.RGBA{255, 255, 255, 215}, "初心小说")
 	os.MkdirAll(filepath.Dir(path), 0755)
 	f, err := os.Create(path)
 	if err != nil {

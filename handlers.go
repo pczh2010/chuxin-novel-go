@@ -33,18 +33,18 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 		typ = 1
 	}
 	d := &homeData{Sliders: sliders(typ)}
-	d.Good = queryNovels("AND n.position>=4", "n.id DESC", 8, 0)
+	d.Good = queryNovels("AND n.position>=4 AND n.title<>'捞尸人'", "n.hits DESC", 8, 0)
 	if len(d.Good) < 8 {
-		d.Good = queryNovels("", "n.hits DESC", 8, 0)
+		d.Good = queryNovels("AND n.title<>'捞尸人'", "n.hits DESC", 8, 0)
 	}
 	d.NewBig = queryNovels("", "n.id DESC", 2, 0)
 	d.NewSmall = queryNovels("", "n.id DESC", 4, 2)
-	d.NewRank = queryNovels("", "n.hits DESC", 10, 0)
+	d.NewRank = queryNovels("AND n.title<>'捞尸人'", "n.hits DESC", 10, 0)
 	d.Ranks = []rankBlock{
-		{"日排行榜", "/other/rank_hits.html?order=hits_day", queryNovels("", "n.hits_day DESC", 10, 0)},
-		{"周排行榜", "/other/rank_hits.html?order=hits_week", queryNovels("", "n.hits_week DESC", 10, 0)},
-		{"月排行榜", "/other/rank_hits.html?order=hits_month", queryNovels("", "n.hits_month DESC", 10, 0)},
-		{"完结榜", "/other/rank_hits.html?over=1", queryNovels("AND n.serialize=1", "n.hits DESC", 10, 0)},
+		{"日排行榜", "/other/rank_hits.html?order=hits_day", queryNovels("AND n.title<>'捞尸人'", "n.hits_day DESC", 10, 0)},
+		{"周排行榜", "/other/rank_hits.html?order=hits_week", queryNovels("AND n.title<>'捞尸人'", "n.hits_week DESC", 10, 0)},
+		{"月排行榜", "/other/rank_hits.html?order=hits_month", queryNovels("AND n.title<>'捞尸人'", "n.hits_month DESC", 10, 0)},
+		{"完结榜", "/other/rank_hits.html?over=1", queryNovels("AND n.serialize=1 AND n.title<>'捞尸人'", "n.hits DESC", 10, 0)},
 	}
 	d.Updates = queryNovels("", "n.update_time DESC", 20, 0)
 	fillChapterInfo(d.Updates)
@@ -153,12 +153,12 @@ func listsHandler(w http.ResponseWriter, r *http.Request) {
 	case 41: // 排行
 		p := basePage(r, "排行榜-初心小说", 41)
 		p.Data = &listData{Ranks: []rankBlock{
-			{"日排行榜", "/other/rank_hits.html?order=hits_day", queryNovels("", "n.hits_day DESC", 20, 0)},
-			{"周排行榜", "/other/rank_hits.html?order=hits_week", queryNovels("", "n.hits_week DESC", 20, 0)},
-			{"月排行榜", "/other/rank_hits.html?order=hits_month", queryNovels("", "n.hits_month DESC", 20, 0)},
-			{"总排行榜", "/other/rank_hits.html?order=hits", queryNovels("", "n.hits DESC", 20, 0)},
-			{"完结榜", "/other/rank_hits.html?over=1", queryNovels("AND n.serialize=1", "n.hits DESC", 20, 0)},
-			{"新书榜", "/other/rank_hits.html?newbook=1", queryNovels("", "n.id DESC", 20, 0)},
+			{"日排行榜", "/other/rank_hits.html?order=hits_day", queryNovels("AND n.title<>'捞尸人'", "n.hits_day DESC", 20, 0)},
+			{"周排行榜", "/other/rank_hits.html?order=hits_week", queryNovels("AND n.title<>'捞尸人'", "n.hits_week DESC", 20, 0)},
+			{"月排行榜", "/other/rank_hits.html?order=hits_month", queryNovels("AND n.title<>'捞尸人'", "n.hits_month DESC", 20, 0)},
+			{"总排行榜", "/other/rank_hits.html?order=hits", queryNovels("AND n.title<>'捞尸人'", "n.hits DESC", 20, 0)},
+			{"完结榜", "/other/rank_hits.html?over=1", queryNovels("AND n.serialize=1 AND n.title<>'捞尸人'", "n.hits DESC", 20, 0)},
+			{"新书榜", "/other/rank_hits.html?newbook=1", queryNovels("AND n.title<>'捞尸人'", "n.id DESC", 20, 0)},
 		}}
 		render(w, "rank", p)
 	case 4: // 男生频道页
@@ -233,9 +233,10 @@ func chapterText(ch Chapter) string {
 	}
 	data, err := decodeZlibB64(string(b))
 	if err != nil {
-		return string(b)
+		return stripSpacePlaceholders(string(b))
 	}
-	return string(data)
+	// 展示兜底：存量正文里的段首占位符残留（&bp 四连等）不清完也不上屏
+	return stripSpacePlaceholders(string(data))
 }
 
 type chapterData struct {
@@ -335,9 +336,9 @@ func otherHandler(w http.ResponseWriter, r *http.Request) {
 	case "hits_month":
 		order, title = "n.hits_month DESC", "月排行榜"
 	}
-	where := ""
+	where := " AND n.title<>'捞尸人'"
 	if q.Get("over") == "1" {
-		where = " AND n.serialize=1"
+		where = " AND n.serialize=1 AND n.title<>'捞尸人'"
 		title = "完结榜"
 	}
 	if q.Get("newbook") == "1" {
@@ -383,7 +384,7 @@ func loginPost(w http.ResponseWriter, r *http.Request) {
 	u, pw := r.FormValue("username"), r.FormValue("password")
 	var stored string
 	err := db.QueryRow("SELECT password FROM ky_user WHERE username=?", u).Scan(&stored)
-	if err != nil || stored != md5hex(pw) {
+	if err != nil || !pwMatch(stored, pw) {
 		http.Redirect(w, r, "/user/user/login.html?err=用户名或密码不对", 302)
 		return
 	}
@@ -399,7 +400,7 @@ func regPost(w http.ResponseWriter, r *http.Request) {
 	}
 	now := fmt.Sprintf("%d", timeNow())
 	_, err := db.Exec("INSERT INTO ky_user(username,email,password,status,create_time,update_time) VALUES(?,?,?,1,?,?)",
-		u, "", md5hex(pw), now, now)
+		u, "", pwHash(pw), now, now)
 	if err != nil {
 		http.Redirect(w, r, "/user/user/reg.html?err=用户名已被占用", 302)
 		return
