@@ -916,6 +916,9 @@ func severData(ci *gatherInfo, gb *gatheredBook) int64 {
 		db.Exec("UPDATE ky_novel SET reurl=?,update_time=?,serialize=? WHERE id=?", gb.Reurl, now, gb.Serialize, gb.ExistID)
 		dataID = gb.ExistID
 	} else {
+		if introBad(strings.TrimSpace(gb.Content)) {
+			gb.Content = fixIntro(gb.Title, gb.Author, strings.TrimSpace(gb.Content))
+		}
 		res, err := db.Exec("INSERT INTO ky_novel(category,title,pic,content,author,tag,serialize,word,reurl,create_time,update_time) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
 			gb.Category, gb.Title, gb.Pic, gb.Content, gb.Author, gb.Tag, gb.Serialize, len(gb.Chapters)*2000, gb.Reurl, now, now)
 		if err != nil {

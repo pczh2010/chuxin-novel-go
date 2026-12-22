@@ -219,6 +219,16 @@ func novelHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	bumpHits(id)
 	p := basePage(r, fmt.Sprintf("%s-%s-初心小说", n.Title, n.CTitle), 4)
+	p.Keywords = fmt.Sprintf("%s,%s,%s小说,%s最新章节,%s全文阅读,初心小说", n.Title, n.Author, n.Title, n.Title, n.Title)
+	if intro := strings.TrimSpace(n.Intro()); intro != "" {
+		r := []rune(intro)
+		if len(r) > 150 {
+			r = r[:150]
+		}
+		p.Description = fmt.Sprintf("《%s》是%s创作的%s小说，%s", n.Title, n.Author, n.CTitle, string(r))
+	} else {
+		p.Description = fmt.Sprintf("《%s》是%s创作的%s小说，初心小说提供最新章节与全文免费阅读。", n.Title, n.Author, n.CTitle)
+	}
 	p.Data = d
 	render(w, "novel", p)
 }
@@ -287,6 +297,8 @@ func chapterHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	bumpHits(id)
 	p := basePage(r, fmt.Sprintf("%s_%s-初心小说", chs[idx].Title, n.Title), 4)
+	p.Keywords = fmt.Sprintf("%s,%s,%s,%s最新章节,初心小说", n.Title, chs[idx].Title, n.Author, n.Title)
+	p.Description = fmt.Sprintf("《%s》%s在线免费阅读，作者%s，初心小说提供最新章节持续更新。", n.Title, chs[idx].Title, n.Author)
 	p.Data = d
 	render(w, "reader", p)
 }

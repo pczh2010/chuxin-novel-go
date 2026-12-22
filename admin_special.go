@@ -1,9 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"compress/zlib"
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -778,9 +778,15 @@ func adminTemplateAction(w http.ResponseWriter, r *http.Request, action string, 
 			ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(e.Name())), ".")
 			isFile := 0
 			ttype := "目录"
-			if !e.IsDir() { isFile = 1; ttype = "文件" }
+			if !e.IsDir() {
+				isFile = 1
+				ttype = "文件"
+			}
 			var size, mtime int64
-			if info != nil { size = info.Size(); mtime = info.ModTime().Unix() }
+			if info != nil {
+				size = info.Size()
+				mtime = info.ModTime().Unix()
+			}
 			list = append(list, Row{"name": e.Name(), "filename": e.Name(), "path": "/" + rel,
 				"is_dir": e.IsDir(), "isFile": isFile, "ext": ext, "extensions": ext,
 				"template_type": ttype, "size": size, "mtime": mtime,

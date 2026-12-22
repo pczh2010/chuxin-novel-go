@@ -194,12 +194,12 @@ func runValidate() {
 	})
 	close(jobs)
 	wg.Wait()
-	// 简介补全（每轮最多30本）
+	// 简介补全（每轮最多200本，941本积压曾因30本/轮长期补不完）
 	introFixed := 0
 	for _, n := range novels {
 		c := strings.TrimSpace(n.Content)
 		if introBad(c) {
-			if introFixed < 30 {
+			if introFixed < 200 {
 				newIntro := fixIntro(n.Title, n.Author, c)
 				db.Exec("UPDATE ky_novel SET content=? WHERE id=?", newIntro, n.ID)
 				introFixed++
@@ -1205,6 +1205,12 @@ func runCollectCommand(args []string) {
 			src = args[1]
 		}
 		collectEmpire(src, arg(2, 6), arg(3, 3))
+	case "collect-txtsite": // 破万卷/八零电子书 <powan|txt80> <limitNew> [maxPages]
+		src := "powan"
+		if len(args) > 1 {
+			src = args[1]
+		}
+		collectTxtSite(src, arg(2, 5), arg(3, 3))
 	case "collect-sudugu": // 原 auto_collect.php <zuixin|wanjie> <limitNew>
 		mode := "zuixin"
 		if len(args) > 1 {
@@ -1256,7 +1262,7 @@ func runCollectCommand(args []string) {
 			os.Exit(1)
 		}
 		type bk struct {
-			id, cat           int
+			id, cat            int
 			title, author, pic string
 		}
 		var books []bk

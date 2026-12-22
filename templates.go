@@ -14,8 +14,8 @@ const headTpl = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="theme-color" content="#ed4259">
 <meta name="viewport" content="initial-scale=1, maximum-scale=1, user-scalable=no, width=device-width">
-<meta name="keywords" content="初心小说">
-<meta name="description" content="初心小说">
+<meta name="keywords" content="{{.Keywords}}">
+<meta name="description" content="{{.Description}}">
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="{{.TplPath}}css/style.css?v=20261219b" type="text/css"/>
 <link rel="icon" href="/favicon.ico">

@@ -321,15 +321,17 @@ func isMobile(r *http.Request) bool {
 }
 
 type Page struct {
-	Title   string
-	Mobile  bool
-	Current int // nav category id current, -1 home
-	Cats    []Category
-	SubCats []Category
-	Links   []Link
-	User    string
-	Data    interface{}
-	Keyword string
+	Title       string
+	Keywords    string
+	Description string
+	Mobile      bool
+	Current     int // nav category id current, -1 home
+	Cats        []Category
+	SubCats     []Category
+	Links       []Link
+	User        string
+	Data        interface{}
+	Keyword     string
 }
 
 func (p *Page) TplPath() string {
@@ -357,7 +359,15 @@ func basePage(r *http.Request, title string, current int) *Page {
 			subs = append(subs, c)
 		}
 	}
-	return &Page{Title: title, Mobile: isMobile(r), Current: current, Cats: cats, SubCats: subs,
+	kw := configVal("meta_keywords")
+	if len([]rune(kw)) < 10 {
+		kw = "初心小说,免费小说,小说阅读,网络小说,玄幻小说,都市小说,仙侠小说,历史小说,科幻小说,完本小说,最新章节"
+	}
+	desc := configVal("meta_description")
+	if len([]rune(desc)) < 20 {
+		desc = "初心小说是免费网络小说阅读站，提供玄幻、都市、仙侠、历史、科幻、悬疑等热门小说在线阅读，完本与连载最新章节持续更新，手机电脑均可免费阅读。"
+	}
+	return &Page{Title: title, Keywords: kw, Description: desc, Mobile: isMobile(r), Current: current, Cats: cats, SubCats: subs,
 		Links: links(), User: sessionUser(r)}
 }
 
@@ -422,6 +432,24 @@ func pwMatch(stored, pw string) bool {
 	return stored == pwHash(pw) || stored == md5hex(pw)
 }
 
+// ky_user.recommend 原版是 tinyint(3)，上限127，后台给用户填推荐票超过127就报
+// Error 1264 Out of range。扩到 int 与 ky_novel.recommend 一致，启动时自迁移。
+func ensureUserRecommendColumn() {
+	var field, typ, null, key, def, extra sql.NullString
+	err := db.QueryRow("SHOW COLUMNS FROM ky_user LIKE 'recommend'").Scan(&field, &typ, &null, &key, &def, &extra)
+	if err != nil {
+		log.Println("check ky_user.recommend:", err)
+		return
+	}
+	if strings.HasPrefix(typ.String, "tinyint") || strings.HasPrefix(typ.String, "smallint") {
+		if _, err := db.Exec("ALTER TABLE ky_user MODIFY recommend int(11) DEFAULT 0"); err != nil {
+			log.Println("widen ky_user.recommend:", err)
+		} else {
+			log.Println("ky_user.recommend widened from", typ.String, "to int(11)")
+		}
+	}
+}
+
 func bumpHits(id int) {
 	go db.Exec("UPDATE ky_novel SET hits=hits+1,hits_day=hits_day+1,hits_week=hits_week+1,hits_month=hits_month+1 WHERE id=?", id)
 }
@@ -444,6 +472,7 @@ func main() {
 	if err := db.Ping(); err != nil {
 		log.Fatal("db ping: ", err)
 	}
+	ensureUserRecommendColumn()
 	initTemplates()
 	r := chi.NewRouter()
 	r.Get("/", homeHandler)

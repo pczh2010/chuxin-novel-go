@@ -255,8 +255,8 @@ func urlVal(v interface{}) string {
 
 func initAdminOrigTemplates() {
 	funcs := template.FuncMap{
-		"add": func(a, b interface{}) int64 { return toInt(a) + toInt(b) },
-		"url": adminURL,
+		"add":    func(a, b interface{}) int64 { return toInt(a) + toInt(b) },
+		"url":    adminURL,
 		"urlval": urlVal,
 		"def": func(v interface{}, d interface{}) interface{} {
 			if v == nil || toStr(v) == "" {
@@ -318,7 +318,7 @@ func initAdminOrigTemplates() {
 			}
 			return false
 		},
-		"configval": func(name string) string { return configVal(strings.TrimPrefix(name, "web.")) },
+		"configval":        func(name string) string { return configVal(strings.TrimPrefix(name, "web.")) },
 		"three_months_ago": func() int64 { return time.Now().AddDate(0, -3, 0).Unix() },
 		"htmlspecialchars_decode": func(v interface{}) template.HTML {
 			return template.HTML(toStr(v))
@@ -338,22 +338,35 @@ func initAdminOrigTemplates() {
 		"json_encode": func(v interface{}) template.JS {
 			if str, ok := v.(string); ok && str != "" {
 				var tmp interface{}
-				if json.Unmarshal([]byte(str), &tmp) == nil { return template.JS(str) }
+				if json.Unmarshal([]byte(str), &tmp) == nil {
+					return template.JS(str)
+				}
 			}
 			b, _ := json.Marshal(v)
-			if len(b) == 0 { return template.JS("null") }
+			if len(b) == 0 {
+				return template.JS("null")
+			}
 			return template.JS(b)
 		},
 		"html_entity_decode": func(v interface{}) template.HTML { return template.HTML(toStr(v)) },
 		"format_bytes": func(v interface{}) string {
-			n := float64(toInt(v)); units := []string{"B","KB","MB","GB","TB"}; i := 0
-			for n >= 1024 && i < len(units)-1 { n /= 1024; i++ }
+			n := float64(toInt(v))
+			units := []string{"B", "KB", "MB", "GB", "TB"}
+			i := 0
+			for n >= 1024 && i < len(units)-1 {
+				n /= 1024
+				i++
+			}
 			return fmt.Sprintf("%.2f %s", n, units[i])
 		},
-		"date": func(v interface{}) string { return toStr(v) },
+		"date":    func(v interface{}) string { return toStr(v) },
 		"dirname": func(v interface{}) string { return path.Dir(toStr(v)) },
 		"in_array": func(v, list interface{}) bool {
-			for _, s := range strings.Split(toStr(list), ",") { if strings.TrimSpace(s) == toStr(v) { return true } }
+			for _, s := range strings.Split(toStr(list), ",") {
+				if strings.TrimSpace(s) == toStr(v) {
+					return true
+				}
+			}
 			return false
 		},
 		"cache": func(v interface{}) bool { return true },
