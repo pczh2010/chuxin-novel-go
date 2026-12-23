@@ -137,7 +137,7 @@
                                     </tr>
                                     <tr>
                                         <td>官方版本</td>
-                                        <td><span id="latest-version">-</span> <a href="javascript:;" onclick="checkUpdate()">检查更新</a></td>
+                                        <td><span id="latest-version">{{.web.latest}}</span> <a href="javascript:;" onclick="checkUpdate()">检查更新</a></td>
                                     </tr>
                                     <tr>
                                         <td>Go框架</td>
@@ -213,6 +213,16 @@
     <script type="text/javascript" src="/public/static/jquery/jquery.min.js"></script>
     <script type="text/javascript" src="/public/admin/lib/layui/layui.js"></script>
     <script type="text/javascript" src="/public/admin/js/admin.js"></script>
+    <script type="text/javascript">
+    function checkUpdate(){
+        var el = document.getElementById('latest-version');
+        el.textContent = '检查中…';
+        fetch('/admin/index/check_update.html').then(function(r){ return r.json(); }).then(function(res){
+            if(res.data && res.data.latest){ el.textContent = res.data.latest; }
+            if(window.layer){ layer.msg(res.msg); } else { alert(res.msg); }
+        }).catch(function(){ el.textContent = '{{.web.latest}}'; });
+    }
+    </script>
     
     </body>
 </html>

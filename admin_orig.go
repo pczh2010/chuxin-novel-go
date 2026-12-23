@@ -16,6 +16,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -27,6 +28,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -689,7 +691,8 @@ func adminWelcome(w http.ResponseWriter, r *http.Request) {
 		c["child"] = []Row{}
 	}
 	data["comment"] = comments
-	data["web"] = Row{"version": appVersion, "official_url": officialRepoURL}
+	latest, _ := officialVersion()
+	data["web"] = Row{"version": appVersion, "latest": latest, "official_url": officialRepoURL}
 	var mysqlVer string
 	db.QueryRow("SELECT VERSION()").Scan(&mysqlVer)
 	data["sys"] = Row{
@@ -815,45 +818,78 @@ func adminDispatch(w http.ResponseWriter, r *http.Request) {
 const appVersion = "1.0.0"
 const officialRepoURL = "https://github.com/pczh2010/chuxin-novel-go"
 
-// adminCheckUpdate checks the official GitHub repo for the latest
-// release (falling back to the latest commit) and reports it as JSON.
-func adminCheckUpdate(w http.ResponseWriter, r *http.Request) {
-	latest := ""
-	client := &http.Client{Timeout: 8 * time.Second}
-	for _, u := range []string{
-		"https://api.github.com/repos/pczh2010/chuxin-novel-go/releases/latest",
-		"https://api.github.com/repos/pczh2010/chuxin-novel-go/commits/main",
-	} {
+// The official version lives in the VERSION file at the root of the
+// official repo; bump it there on every release. It is read back over
+// raw.githubusercontent.com, with the latest GitHub release tag as a
+// fallback. Results are cached so the welcome page stays fast.
+var (
+	officialMu      sync.Mutex
+	officialCache   string
+	officialChecked time.Time
+)
+
+func officialVersion() (string, bool) {
+	officialMu.Lock()
+	defer officialMu.Unlock()
+	if officialCache != "" && time.Since(officialChecked) < 30*time.Minute {
+		return officialCache, true
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	get := func(u string) ([]byte, bool) {
 		req, _ := http.NewRequest("GET", u, nil)
 		req.Header.Set("User-Agent", "chuxin-novel-go/"+appVersion)
-		req.Header.Set("Accept", "application/vnd.github+json")
 		resp, err := client.Do(req)
 		if err != nil {
-			continue
+			return nil, false
 		}
-		var body map[string]interface{}
-		json.NewDecoder(resp.Body).Decode(&body)
-		resp.Body.Close()
+		defer resp.Body.Close()
 		if resp.StatusCode != 200 {
-			continue
+			return nil, false
 		}
-		if v, ok := body["tag_name"].(string); ok && v != "" {
-			latest = v
-			break
-		}
-		if v, ok := body["sha"].(string); ok && len(v) >= 7 {
-			latest = "commit " + v[:7]
-			break
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return b, err == nil
+	}
+	latest := ""
+	if b, ok := get("https://raw.githubusercontent.com/pczh2010/chuxin-novel-go/main/VERSION"); ok {
+		latest = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "v"))
+	}
+	if latest == "" {
+		if b, ok := get("https://api.github.com/repos/pczh2010/chuxin-novel-go/releases/latest"); ok {
+			var body map[string]interface{}
+			if json.Unmarshal(b, &body) == nil {
+				if v, ok := body["tag_name"].(string); ok {
+					latest = strings.TrimSpace(strings.TrimPrefix(v, "v"))
+				}
+			}
 		}
 	}
+	if latest != "" {
+		officialCache, officialChecked = latest, time.Now()
+		return latest, true
+	}
+	// Repo unreachable (e.g. still private): show the running version
+	// instead of a bare "-" so the panel always carries a number.
+	if officialCache != "" {
+		return officialCache, false
+	}
+	return appVersion, false
+}
+
+// adminCheckUpdate reports the official repo version as JSON.
+func adminCheckUpdate(w http.ResponseWriter, r *http.Request) {
+	officialMu.Lock()
+	officialChecked = time.Time{} // force a fresh check on click
+	officialMu.Unlock()
+	latest, checked := officialVersion()
 	msg := "当前版本 " + appVersion
-	if latest == "" {
-		msg += "，暂时查不到官方版本，请到官方仓库查看"
-	} else if strings.TrimPrefix(latest, "v") == appVersion {
+	switch {
+	case !checked:
+		msg += "，暂时查不到官方版本（仓库未公开或网络不通），请到官方仓库查看"
+	case latest == appVersion:
 		msg += "，已是官方版本 " + latest
-	} else {
+	default:
 		msg += "，官方版本 " + latest + "，请到官方仓库更新"
 	}
 	adminJSONData(w, 1, msg, officialRepoURL, map[string]interface{}{
-		"version": appVersion, "latest": latest, "official_url": officialRepoURL})
+		"version": appVersion, "latest": latest, "checked": checked, "official_url": officialRepoURL})
 }
