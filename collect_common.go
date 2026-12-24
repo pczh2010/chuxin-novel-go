@@ -417,7 +417,7 @@ func splitChapters(txt, adwords string) []bookChapter {
 }
 
 // insertBook 对齐 PHP 入库：ky_novel + 正文文件 + ky_novel_chapter，事务
-func insertBook(catID int, title, author, pic, intro, reurl string, serialize int, chapters []bookChapter) (int64, error) {
+func insertBook(catID int, title, author, pic, intro, reurl string, serialize int, chapters []bookChapter, collectID int64) (int64, error) {
 	intro = stripSpacePlaceholders(intro)
 	for i := range chapters {
 		chapters[i].Body = stripSpacePlaceholders(chapters[i].Body)
@@ -448,10 +448,13 @@ func insertBook(catID int, title, author, pic, intro, reurl string, serialize in
 		oc.Map[key] = &chapEntry{Title: c.Title, UpdateTime: now, Issued: 1, Word: runeLen(c.Body), Auto: 0,
 			Path: fmt.Sprintf("%d/%s.txt", novelID, key)}
 	}
-	_, err = tx.Exec("INSERT INTO ky_novel_chapter(novel_id,source,chapter,status,reurl,collect_id,run_time,updated) VALUES(?,'',?,1,?,0,?,?)",
-		novelID, encodeChapterBlob(oc), reurl, now+600, updatedJSON(oc, now))
+	_, err = tx.Exec("INSERT INTO ky_novel_chapter(novel_id,source,chapter,status,reurl,collect_id,run_time,updated) VALUES(?,'',?,1,?,?,?,?)",
+		novelID, encodeChapterBlob(oc), reurl, collectID, now+600, updatedJSON(oc, now))
 	if err != nil {
 		tx.Rollback()
+		// ky_novel/ky_novel_chapter 是 MyISAM，事务回滚不生效，手动删掉刚插入的书，避免留 0 章节空书
+		db.Exec("DELETE FROM ky_novel WHERE id=?", novelID)
+		os.RemoveAll(txtDir)
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -66,6 +66,7 @@ func collectTxtSite(source string, limitNew, maxPages int) {
 		clog("unknown source %s", source)
 		os.Exit(1)
 	}
+	touchCollectRule(source)
 	proxy := os.Getenv("CHUXIN_PROXY")
 	newN, skip, errN, seen, pagesDone := 0, 0, 0, 0, 0
 	for newN < limitNew && pagesDone < maxPages {
@@ -247,7 +248,7 @@ func collectTxtSite(source string, limitNew, maxPages int) {
 						makeCover(filepath.Join(dir, fn), title, author, cfg.cats[slug])
 					}
 				}
-				if _, err := insertBook(cfg.cats[slug], title, author, pic, intro, reurl, 1, chapters); err != nil {
+				if _, err := insertBook(cfg.cats[slug], title, author, pic, intro, reurl, 1, chapters, builtinCollectID(source)); err != nil {
 					errN++
 					clog("[%s] ERR %s %v", source, reurl, err)
 					return

@@ -1188,6 +1188,7 @@ func runCollectCommand(args []string) {
 		clog("db ping: %v", err)
 		os.Exit(1)
 	}
+	ensureBuiltinCollectRules()
 	arg := func(i, def int) int {
 		if i < len(args) {
 			if n, err := strconvAtoi(args[i]); err == nil {

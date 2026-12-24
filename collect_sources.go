@@ -17,6 +17,7 @@ import (
 
 // ---------- 80电子书 ----------
 func collectTxt808(limitNew, maxPages int) {
+	touchCollectRule("txt808")
 	stateFile := chuxinDir + "/state_txt808.json"
 	catMap := map[string]int{"xuanhuan": 18, "wuxia": 19, "dushi": 21, "junshi": 20, "wangyou": 34, "kehuan": 22, "qita": 35}
 	newN, skip, errN, seen, pagesDone := 0, 0, 0, 0, 0
@@ -174,7 +175,7 @@ func collectTxt808(limitNew, maxPages int) {
 				for _, c := range chapters {
 					words += runeLen(c.Body)
 				}
-				if _, err := insertBook(catMap[catSlug], title, author, pic, intro, reurl, serialize, chapters); err != nil {
+				if _, err := insertBook(catMap[catSlug], title, author, pic, intro, reurl, serialize, chapters, builtinCollectID("txt808")); err != nil {
 					errN++
 					clog("ERR %s %v", reurl, err)
 					return false
@@ -214,6 +215,7 @@ func collectEmpire(source string, limitNew, maxPages int) {
 		clog("unknown source %s", source)
 		os.Exit(1)
 	}
+	touchCollectRule(source)
 	proxy := os.Getenv("CHUXIN_PROXY")
 	newN, skip, errN, seen, pagesDone := 0, 0, 0, 0, 0
 	for newN < limitNew && pagesDone < maxPages {
@@ -414,7 +416,7 @@ func collectEmpire(source string, limitNew, maxPages int) {
 				for _, c := range chapters {
 					words += runeLen(c.Body)
 				}
-				if _, err := insertBook(cfg.cats[slug], title, author, pic, intro, reurl, serialize, chapters); err != nil {
+				if _, err := insertBook(cfg.cats[slug], title, author, pic, intro, reurl, serialize, chapters, builtinCollectID(source)); err != nil {
 					errN++
 					clog("ERR %s %v", reurl, err)
 					return

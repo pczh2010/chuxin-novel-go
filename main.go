@@ -473,6 +473,7 @@ func main() {
 		log.Fatal("db ping: ", err)
 	}
 	ensureUserRecommendColumn()
+	ensureBuiltinCollectRules()
 	initTemplates()
 	r := chi.NewRouter()
 	r.Get("/", homeHandler)

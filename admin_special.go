@@ -343,6 +343,11 @@ func adminCollectAction(w http.ResponseWriter, r *http.Request, action string, d
 			r.ParseForm()
 			ruleID := atoi(r.FormValue("id"))
 			rawurl := r.FormValue("url")
+			if bc := builtinByRuleID(int64(ruleID)); bc != nil {
+				adminJSONData(w, 1, "该源为整站批量采集，不支持单本地址采集，请在采集规则列表点「采集」", "",
+					map[string]interface{}{"url": rawurl, "title": bc.title, "status": "error"})
+				return
+			}
 			ci, err := loadGatherInfo(ruleID)
 			if err != nil {
 				adminError(w, "采集规则不存在")
@@ -369,7 +374,23 @@ func adminCollectAction(w http.ResponseWriter, r *http.Request, action string, d
 		adminJSONData(w, 1, "继续采集", fmt.Sprintf("/admin/collect/collect.html?id=%d", id),
 			map[string]interface{}{"url": fmt.Sprintf("/admin/collect/collect.html?id=%d", id)})
 	case "collect_thread":
-		// run one pass of the existing Gather engine for this rule
+		// 写死采集器（破万卷/八零电子书/80电子书/手机看书/全本同人）分发到各自采集器，
+		// 不走通用规则引擎；速读谷 id1=完结/id2=最新分发 collectSudugu；
+		// 其余规则走原通用引擎 collectByRule。
+		if bc := builtinByRuleID(id); bc != nil {
+			runBuiltinCollector(bc)
+			adminJSONData(w, 1, "采集完成！", "", map[string]interface{}{"state": "finish"})
+			return
+		}
+		if id == 1 || id == 2 {
+			mode := "zuixin"
+			if id == 1 {
+				mode = "wanjie"
+			}
+			go collectSudugu(mode, 5)
+			adminJSONData(w, 1, "采集完成！", "", map[string]interface{}{"state": "finish"})
+			return
+		}
 		ci, err := loadGatherInfo(int(id))
 		if err != nil {
 			adminJSONData(w, 1, "采集完成！", "", map[string]interface{}{"state": "finish"})
@@ -377,7 +398,6 @@ func adminCollectAction(w http.ResponseWriter, r *http.Request, action string, d
 		}
 		_ = ci
 		go func(ruleID int64) {
-			// reuse sudugu-style list collect if rule has source_url list
 			collectByRule(int(ruleID))
 		}(id)
 		adminJSONData(w, 1, "采集完成！", "", map[string]interface{}{"state": "finish"})
@@ -420,6 +440,10 @@ func adminCollectTest(w http.ResponseWriter, r *http.Request) {
 		rawurl = r.FormValue("test_url")
 	}
 	ruleID := atoi(r.FormValue("id"))
+	if bc := builtinByRuleID(int64(ruleID)); bc != nil {
+		adminError(w, "该源为内置整站采集器（"+bc.title+"），无通用规则可测试，请在采集规则列表点「采集」")
+		return
+	}
 	if ruleID > 0 {
 		if ci, err := loadGatherInfo(ruleID); err == nil {
 			gb := fieldContent(ci, rawurl)
