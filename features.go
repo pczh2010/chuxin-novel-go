@@ -328,7 +328,7 @@ func forgetPage(w http.ResponseWriter, r *http.Request) {
 	render(w, "forget", p)
 }
 
-// 找回密码：原版走邮箱验证码，本站无发信配置；用注册邮箱核对后重置。
+// 找回密码：注册邮箱核对后重置，并发邮件通知（admin@cxshare.cv）。
 func forgetPost(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	u, email, pw := strings.TrimSpace(r.FormValue("username")), strings.TrimSpace(r.FormValue("email")), r.FormValue("password")
@@ -340,6 +340,7 @@ func forgetPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db.Exec("UPDATE ky_user SET password=?,update_time=? WHERE id=?", pwHash(pw), timeNow(), id)
+	go sendMail(storedEmail, "初心小说站密码已重置", "您好，您的初心小说站账号密码刚刚被重置。\n\n如果不是您本人操作，请尽快联系管理员。\n\n——初心小说站 book.198918.xyz")
 	http.Redirect(w, r, "/user/user/login.html?err=密码已重置，请登录", 302)
 }
 
