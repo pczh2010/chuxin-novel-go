@@ -491,6 +491,7 @@ func main() {
 	r.Get("/user/user/logout.html", logoutHandler)
 	r.Post("/user/user/login.html", loginPost)
 	r.Post("/user/user/reg.html", regPost)
+	r.Post("/user/user/sendcode.html", sendCodePost)
 	r.Get("/user/bookshelf/index.html", shelfPage)
 	// static from existing site (read-only)
 	r.Handle("/template/*", staticHandler())
