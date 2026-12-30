@@ -239,7 +239,7 @@ func chapterText(ch Chapter) string {
 	}
 	b, err := os.ReadFile(filepath.Join(siteDir, "runtime", "txt", filepath.FromSlash(ch.Path)))
 	if err != nil {
-		return ""
+		return cosChapterText(ch) // 本地已迁走时从 COS 打包对象读
 	}
 	data, err := decodeZlibB64(string(b))
 	if err != nil {
@@ -406,13 +406,22 @@ func loginPost(w http.ResponseWriter, r *http.Request) {
 func regPost(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	u, pw := strings.TrimSpace(r.FormValue("username")), r.FormValue("password")
+	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	if len([]rune(u)) < 2 || len(pw) < 6 {
 		http.Redirect(w, r, "/user/user/reg.html?err=用户名至少2字，密码至少6位", 302)
 		return
 	}
+	if !validEmail(email) {
+		http.Redirect(w, r, "/user/user/reg.html?err=请填写正确的邮箱", 302)
+		return
+	}
+	if !verifyRegCode(email, r.FormValue("code")) {
+		http.Redirect(w, r, "/user/user/reg.html?err=邮箱验证码不对或已过期，请重新获取", 302)
+		return
+	}
 	now := fmt.Sprintf("%d", timeNow())
 	_, err := db.Exec("INSERT INTO ky_user(username,email,password,status,create_time,update_time) VALUES(?,?,?,1,?,?)",
-		u, "", pwHash(pw), now, now)
+		u, email, pwHash(pw), now, now)
 	if err != nil {
 		http.Redirect(w, r, "/user/user/reg.html?err=用户名已被占用", 302)
 		return
