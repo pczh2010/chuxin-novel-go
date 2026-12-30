@@ -670,6 +670,7 @@ const regTpl = headTpl + `
 <p><input name="email" id="reg-email" type="email" placeholder="邮箱" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p style="display:flex;gap:8px"><input name="code" placeholder="邮箱验证码" style="flex:1;padding:10px;margin:8px 0" required><button type="button" id="send-code" style="padding:10px 14px;margin:8px 0;background:#fff;color:#ed4259;border:1px solid #ed4259;border-radius:4px;cursor:pointer">获取验证码</button></p>
 <p id="code-msg" style="color:#888"></p>
+<p style="color:#888;font-size:13px;margin:0">验证码邮件可能进垃圾箱，没收到请查看垃圾箱/广告邮件。</p>
 <p><input name="password" type="password" placeholder="密码（至少6位）" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p><button type="submit" style="width:100%;padding:11px;background:#ed4259;color:#fff;border:0;border-radius:4px">注册</button></p>
 <script>
