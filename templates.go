@@ -667,8 +667,25 @@ const regTpl = headTpl + `
 {{with .Data.Err}}<p style="color:#ed4259">{{.}}</p>{{end}}
 <form method="post" action="/user/user/reg.html">
 <p><input name="username" placeholder="用户名" style="width:100%;padding:10px;margin:8px 0" required></p>
+<p><input name="email" id="reg-email" type="email" placeholder="邮箱" style="width:100%;padding:10px;margin:8px 0" required></p>
+<p style="display:flex;gap:8px"><input name="code" placeholder="邮箱验证码" style="flex:1;padding:10px;margin:8px 0" required><button type="button" id="send-code" style="padding:10px 14px;margin:8px 0;background:#fff;color:#ed4259;border:1px solid #ed4259;border-radius:4px;cursor:pointer">获取验证码</button></p>
+<p id="code-msg" style="color:#888"></p>
 <p><input name="password" type="password" placeholder="密码（至少6位）" style="width:100%;padding:10px;margin:8px 0" required></p>
 <p><button type="submit" style="width:100%;padding:11px;background:#ed4259;color:#fff;border:0;border-radius:4px">注册</button></p>
+<script>
+document.getElementById('send-code').addEventListener('click',function(){
+ var email=document.getElementById('reg-email').value.trim();
+ var msg=document.getElementById('code-msg');
+ if(!email){msg.textContent='请先填写邮箱';return;}
+ var btn=this;btn.disabled=true;msg.textContent='发送中…';
+ fetch('/user/user/sendcode.html',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'email='+encodeURIComponent(email)})
+ .then(function(r){return r.json();}).then(function(d){
+  msg.textContent=d.msg;
+  if(d.ok){var s=60;btn.textContent=s+'秒后重发';var t=setInterval(function(){s--;if(s<=0){clearInterval(t);btn.disabled=false;btn.textContent='获取验证码';}else{btn.textContent=s+'秒后重发';}},1000);}
+  else{btn.disabled=false;}
+ }).catch(function(){msg.textContent='发送失败，请稍后再试';btn.disabled=false;});
+});
+</script>
 <p>已有账号？<a href="/user/user/login.html">登录</a> · 注册即同意<a href="/user/user/pact.html">用户服务协议</a></p></form>
 </div></div></div></div></div>
 {{template "footer" .}}`
