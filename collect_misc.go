@@ -1156,6 +1156,18 @@ func runCleanPlaceholders(apply bool) {
 
 // ---------- 子命令分发（与原 PHP 脚本参数一致）----------
 func runCollectCommand(args []string) {
+	if args[0] == "mail-test" { // mail-test <收件邮箱>，不连库
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: chuxin-go mail-test <email>")
+			os.Exit(2)
+		}
+		if err := sendMail(args[1], "初心小说站发信测试", "这是一封初心小说站的发信测试邮件。\n\n发件邮箱 admin@cxshare.cv 已配置为小说站发信邮箱，注册验证码将由此发出。\n\n——初心小说站 book.198918.xyz"); err != nil {
+			fmt.Fprintln(os.Stderr, "mail-test failed:", err)
+			os.Exit(1)
+		}
+		fmt.Println("mail-test ok:", args[1])
+		return
+	}
 	if args[0] == "make-cover" { // make-cover <path> <title> <author> [catID]，不连库
 		if len(args) < 4 {
 			fmt.Fprintln(os.Stderr, "usage: chuxin-go make-cover <path> <title> <author> [catID]")
@@ -1256,6 +1268,10 @@ func runCollectCommand(args []string) {
 		runBanner(force)
 	case "disk-clean":
 		runDiskClean()
+	case "cos-check":
+		runCosCheck()
+	case "cos-migrate": // 按书打包迁 COS [limit] [--delete] [--id N]
+		runCosMigrate(args[1:])
 	case "regen-covers": // 重做生成封面（pic 为 /uploads/novel/<id>.jpg 且文件为今日恢复批次）
 		rows, err := db.Query("SELECT id,title,author,category,pic FROM ky_novel WHERE pic LIKE '/uploads/novel/%.jpg' AND pic NOT LIKE '/uploads/novel/%/%'")
 		if err != nil {
